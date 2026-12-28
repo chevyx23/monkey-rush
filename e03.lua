@@ -125,12 +125,15 @@ function A.install()
     if hooked then return true end
     if not MR.Caps.hookmeta then return false end
     local function handler(self, ...)
-        local m = getnamecallmethod()
-        if A.Capturing and MR.Alive and not busy and (m == "FireServer" or m == "InvokeServer") and typeof(self) == "Instance" and not checkcaller() then
-            busy = true
-            local ok, err = pcall(record, self, m, ...)
-            busy = false
-            if not ok then MR.log("capture", err) end
+        if A.Capturing and MR.Alive and not busy then
+            local m = getnamecallmethod()
+            if (m == "FireServer" or m == "InvokeServer") and typeof(self) == "Instance" and not checkcaller() then
+                busy = true
+                local ok, err = pcall(record, self, m, ...)
+                busy = false
+                if not ok then MR.log("capture", err) end
+                if MR.Caps.setnc then pcall(setnamecallmethod, m) end
+            end
         end
         return old(self, ...)
     end

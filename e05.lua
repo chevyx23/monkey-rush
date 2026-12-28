@@ -23,11 +23,16 @@ MR.loop(0.05, function()
         local root = MR.rootOf(char)
         if root then
             local now = os.clock()
+            local r2 = Speed.Range * Speed.Range
+            local rp = root.Position
             for _, model in ipairs(MR.Targets.list()) do
                 local part = MR.Targets.root(model)
-                if part and (root.Position - part.Position).Magnitude <= Speed.Range then
-                    lingerUntil = now + 0.25
-                    break
+                if part then
+                    local d = rp - part.Position
+                    if d:Dot(d) <= r2 then
+                        lingerUntil = now + 0.25
+                        break
+                    end
                 end
             end
             active = now < lingerUntil
@@ -47,6 +52,7 @@ end, "speed")
 table.insert(MR.Hooks, restoreSpeed)
 
 local original = setmetatable({}, {__mode = "k"})
+local clipParts, clipChar, clipStamp = {}, nil, 0
 
 local function restoreCollide()
     for part, was in pairs(original) do
@@ -61,8 +67,18 @@ MR.bind(S.RunService.Stepped, function()
         if next(original) ~= nil then restoreCollide() end
         return
     end
-    for _, part in ipairs(char:GetDescendants()) do
-        if part:IsA("BasePart") and part.CanCollide then
+    local now = os.clock()
+    if char ~= clipChar or now - clipStamp > 0.5 then
+        clipChar = char
+        clipStamp = now
+        table.clear(clipParts)
+        for _, part in ipairs(char:GetDescendants()) do
+            if part:IsA("BasePart") then clipParts[#clipParts + 1] = part end
+        end
+    end
+    for i = 1, #clipParts do
+        local part = clipParts[i]
+        if part.CanCollide then
             if original[part] == nil then original[part] = true end
             part.CanCollide = false
         end

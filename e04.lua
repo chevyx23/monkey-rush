@@ -157,10 +157,17 @@ function A.pick(tool, gun, o)
             if d <= limit then cands[#cands + 1] = {model = model, hum = hum, part = part, d = d} end
         end
     end
+    if #cands == 0 then return nil end
+    if not gun or not Cfg.LOS then
+        local best = cands[1]
+        for i = 2, #cands do
+            if cands[i].d < best.d then best = cands[i] end
+        end
+        return best
+    end
     table.sort(cands, function(a, b) return a.d < b.d end)
     local tests = 0
     for _, c in ipairs(cands) do
-        if not gun or not Cfg.LOS then return c end
         tests = tests + 1
         if tests > 6 then return nil end
         if MR.Rays.clear(o, c.part.Position) then return c end

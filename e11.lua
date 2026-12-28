@@ -26,6 +26,7 @@ function UI.hudSet(name, on)
         if not e then return end
         entries[name] = nil
         e.alive = false
+        if e.off then e.off() end
         UI.tween(e.holder, expo, {Size = UDim2.fromOffset(0, 0)})
         task.delay(0.35, function() e.holder:Destroy() end)
         return
@@ -38,7 +39,7 @@ function UI.hudSet(name, on)
     local bar = MR.new("Frame", {Size = UDim2.new(0, 2, 1, 0), Position = UDim2.new(1, -2, 0, 0), BorderSizePixel = 0}, bg)
     local entry = {holder = holder, alive = true}
     entries[name] = entry
-    UI.onTheme(function()
+    entry.off = UI.onTheme(function()
         if entry.alive then
             text.TextColor3 = C.accent
             bar.BackgroundColor3 = C.accent

@@ -13,25 +13,33 @@ MR.J:add(gui)
 local click = UI.root(gui)
 UI.gui, UI.click = gui, click
 
+local drag = {active = nil}
+
+MR.bind(UIS.InputChanged, function(input)
+    local d = drag.active
+    if d and input == d.input then
+        local delta = (input.Position - d.start) / UI.scale
+        d.win.Position = UDim2.fromOffset(d.pos.X.Offset + delta.X, d.pos.Y.Offset + delta.Y)
+    end
+end, "drag")
+
 function UI.makeDraggable(win, handle)
-    local dragging, dragStart, startPos, dragInput = false, nil, nil, nil
     MR.bind(handle.InputBegan, function(input)
-        if UI.isPointer(input) then
-            dragging = true
-            dragStart = input.Position
-            startPos = win.Position
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then dragging = false end
-            end)
-        end
+        if not UI.isPointer(input) then return end
+        local d = {win = win, start = input.Position, pos = win.Position, input = nil}
+        drag.active = d
+        local ended
+        ended = input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                ended:Disconnect()
+                if drag.active == d then drag.active = nil end
+            end
+        end)
     end, "drag")
     MR.bind(handle.InputChanged, function(input)
-        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then dragInput = input end
-    end, "drag")
-    MR.bind(UIS.InputChanged, function(input)
-        if dragging and input == dragInput then
-            local d = (input.Position - dragStart) / UI.scale
-            win.Position = UDim2.fromOffset(startPos.X.Offset + d.X, startPos.Y.Offset + d.Y)
+        local d = drag.active
+        if d and d.win == win and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            d.input = input
         end
     end, "drag")
 end

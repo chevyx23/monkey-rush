@@ -27,9 +27,20 @@ for name in string.gmatch(manifest, "[%w_]+") do
 end
 if #order == 0 then return fail("manifest.txt is empty") end
 
+local sources, pending = {}, #order
+for i, name in ipairs(order) do
+    task.spawn(function()
+        sources[i] = fetch(name .. ".lua") or false
+        pending = pending - 1
+    end)
+end
+local deadline = os.clock() + 60
+while pending > 0 and os.clock() < deadline do task.wait() end
+if pending > 0 then return fail("download timed out") end
+
 local compiled = {}
-for _, name in ipairs(order) do
-    local src = fetch(name .. ".lua")
+for i, name in ipairs(order) do
+    local src = sources[i]
     if not src then return fail("could not download " .. name .. ".lua") end
     local fn, err = loadstring(src, "=" .. name)
     if not fn then return fail("syntax error in " .. name .. ": " .. tostring(err)) end

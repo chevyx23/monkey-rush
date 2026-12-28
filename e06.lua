@@ -6,12 +6,16 @@ local highlights, tags, lines = {}, {}, {}
 local tracerGui = MR.new("ScreenGui", {Name = "MonkeyTracers", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 5, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, LP:WaitForChild("PlayerGui"))
 MR.J:add(tracerGui)
 
+local palette = {
+    ["Zombie King"] = {Color3.fromRGB(40, 180, 60), Color3.fromRGB(120, 70, 30)},
+    ["Slime Zombie"] = {Color3.fromRGB(140, 40, 200), Color3.fromRGB(180, 80, 255)},
+    ["Super Phantom"] = {Color3.fromRGB(20, 20, 20), Color3.fromRGB(180, 30, 30)}
+}
+local defaultPair = {Color3.fromRGB(255, 50, 50), Color3.fromRGB(255, 255, 255)}
+
 local function colors(model)
-    local n = model.Name
-    if n == "Zombie King" then return Color3.fromRGB(40, 180, 60), Color3.fromRGB(120, 70, 30)
-    elseif n == "Slime Zombie" then return Color3.fromRGB(140, 40, 200), Color3.fromRGB(180, 80, 255)
-    elseif n == "Super Phantom" then return Color3.fromRGB(20, 20, 20), Color3.fromRGB(180, 30, 30) end
-    return Color3.fromRGB(255, 50, 50), Color3.fromRGB(255, 255, 255)
+    local p = palette[model.Name] or defaultPair
+    return p[1], p[2]
 end
 
 local function drop(map, key)
@@ -50,14 +54,12 @@ MR.bind(S.RunService.RenderStepped, function()
     for _, model in ipairs(MR.Targets.list()) do
         alive[model] = true
         if V.ESP then
-            local fill, outline = colors(model)
             local h = highlights[model]
             if not h or not h.Parent then
-                h = MR.new("Highlight", {FillTransparency = 0.45, OutlineTransparency = 0, Adornee = model}, model)
+                local fill, outline = colors(model)
+                h = MR.new("Highlight", {FillColor = fill, OutlineColor = outline, FillTransparency = 0.45, OutlineTransparency = 0, Adornee = model}, model)
                 highlights[model] = h
             end
-            h.FillColor = fill
-            h.OutlineColor = outline
         else
             drop(highlights, model)
         end

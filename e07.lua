@@ -41,6 +41,10 @@ UI.scale = autoScale()
 function UI.onTheme(fn)
     fn()
     UI.themed[#UI.themed + 1] = fn
+    return function()
+        local i = table.find(UI.themed, fn)
+        if i then table.remove(UI.themed, i) end
+    end
 end
 
 function UI.setHue(h)

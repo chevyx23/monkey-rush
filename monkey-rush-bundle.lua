@@ -19,8 +19,10 @@ MR.Version = "2.0.0"
 MR.Alive = true
 MR.Errors = {}
 MR.ErrorCount = 0
+MR.ErrorKinds = 0
 MR.Caps = {
     hookmeta = type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" and type(checkcaller) == "function",
+    setnc = type(setnamecallmethod) == "function",
     writefile = type(writefile) == "function",
     clipboard = type(setclipboard) == "function"
 }
@@ -66,7 +68,8 @@ function MR.log(tag, err)
     local e = MR.Errors[key]
     if e then
         e.n = e.n + 1
-    else
+    elseif MR.ErrorKinds < 200 then
+        MR.ErrorKinds = MR.ErrorKinds + 1
         MR.Errors[key] = {n = 1, t = os.time()}
         if MR.Cfg.Debug then print("[MonkeyRush] " .. key) end
     end
@@ -146,10 +149,17 @@ local function aliveHumanoid(model)
     if hum and hum.Health > 0 then return hum end
 end
 
+local nameBoss = setmetatable({}, {__mode = "k"})
+
 local function isBoss(model)
     if model:GetAttribute("Boss") == true or model:GetAttribute("$Boss") == true then return true end
-    local n = string.lower(model.Name)
-    return string.find(n, "boss", 1, true) ~= nil or string.find(n, "phantom", 1, true) ~= nil or string.find(n, "slime", 1, true) ~= nil or string.find(n, "king", 1, true) ~= nil
+    local c = nameBoss[model]
+    if c == nil then
+        local n = string.lower(model.Name)
+        c = string.find(n, "boss", 1, true) ~= nil or string.find(n, "phantom", 1, true) ~= nil or string.find(n, "slime", 1, true) ~= nil or string.find(n, "king", 1, true) ~= nil
+        nameBoss[model] = c
+    end
+    return c
 end
 
 function T.isNamedBoss(model)
@@ -296,6 +306,7 @@ local function step()
             local flat = Vector3.new(cur.X - spot.X, 0, cur.Z - spot.Z)
             if flat.Magnitude > 1.5 then
                 part.CFrame = CFrame.new(spot, Vector3.new(origin.X, spot.Y, origin.Z))
+                part.AssemblyLinearVelocity = Vector3.zero
             end
         end
     end
@@ -435,12 +446,15 @@ function A.install()
     if hooked then return true end
     if not MR.Caps.hookmeta then return false end
     local function handler(self, ...)
-        local m = getnamecallmethod()
-        if A.Capturing and MR.Alive and not busy and (m == "FireServer" or m == "InvokeServer") and typeof(self) == "Instance" and not checkcaller() then
-            busy = true
-            local ok, err = pcall(record, self, m, ...)
-            busy = false
-            if not ok then MR.log("capture", err) end
+        if A.Capturing and MR.Alive and not busy then
+            local m = getnamecallmethod()
+            if (m == "FireServer" or m == "InvokeServer") and typeof(self) == "Instance" and not checkcaller() then
+                busy = true
+                local ok, err = pcall(record, self, m, ...)
+                busy = false
+                if not ok then MR.log("capture", err) end
+                if MR.Caps.setnc then pcall(setnamecallmethod, m) end
+            end
         end
         return old(self, ...)
     end
@@ -647,10 +661,17 @@ function A.pick(tool, gun, o)
             if d <= limit then cands[#cands + 1] = {model = model, hum = hum, part = part, d = d} end
         end
     end
+    if #cands == 0 then return nil end
+    if not gun or not Cfg.LOS then
+        local best = cands[1]
+        for i = 2, #cands do
+            if cands[i].d < best.d then best = cands[i] end
+        end
+        return best
+    end
     table.sort(cands, function(a, b) return a.d < b.d end)
     local tests = 0
     for _, c in ipairs(cands) do
-        if not gun or not Cfg.LOS then return c end
         tests = tests + 1
         if tests > 6 then return nil end
         if MR.Rays.clear(o, c.part.Position) then return c end
@@ -774,11 +795,16 @@ MR.loop(0.05, function()
         local root = MR.rootOf(char)
         if root then
             local now = os.clock()
+            local r2 = Speed.Range * Speed.Range
+            local rp = root.Position
             for _, model in ipairs(MR.Targets.list()) do
                 local part = MR.Targets.root(model)
-                if part and (root.Position - part.Position).Magnitude <= Speed.Range then
-                    lingerUntil = now + 0.25
-                    break
+                if part then
+                    local d = rp - part.Position
+                    if d:Dot(d) <= r2 then
+                        lingerUntil = now + 0.25
+                        break
+                    end
                 end
             end
             active = now < lingerUntil
@@ -798,6 +824,7 @@ end, "speed")
 table.insert(MR.Hooks, restoreSpeed)
 
 local original = setmetatable({}, {__mode = "k"})
+local clipParts, clipChar, clipStamp = {}, nil, 0
 
 local function restoreCollide()
     for part, was in pairs(original) do
@@ -812,8 +839,18 @@ MR.bind(S.RunService.Stepped, function()
         if next(original) ~= nil then restoreCollide() end
         return
     end
-    for _, part in ipairs(char:GetDescendants()) do
-        if part:IsA("BasePart") and part.CanCollide then
+    local now = os.clock()
+    if char ~= clipChar or now - clipStamp > 0.5 then
+        clipChar = char
+        clipStamp = now
+        table.clear(clipParts)
+        for _, part in ipairs(char:GetDescendants()) do
+            if part:IsA("BasePart") then clipParts[#clipParts + 1] = part end
+        end
+    end
+    for i = 1, #clipParts do
+        local part = clipParts[i]
+        if part.CanCollide then
             if original[part] == nil then original[part] = true end
             part.CanCollide = false
         end
@@ -890,12 +927,16 @@ local highlights, tags, lines = {}, {}, {}
 local tracerGui = MR.new("ScreenGui", {Name = "MonkeyTracers", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 5, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, LP:WaitForChild("PlayerGui"))
 MR.J:add(tracerGui)
 
+local palette = {
+    ["Zombie King"] = {Color3.fromRGB(40, 180, 60), Color3.fromRGB(120, 70, 30)},
+    ["Slime Zombie"] = {Color3.fromRGB(140, 40, 200), Color3.fromRGB(180, 80, 255)},
+    ["Super Phantom"] = {Color3.fromRGB(20, 20, 20), Color3.fromRGB(180, 30, 30)}
+}
+local defaultPair = {Color3.fromRGB(255, 50, 50), Color3.fromRGB(255, 255, 255)}
+
 local function colors(model)
-    local n = model.Name
-    if n == "Zombie King" then return Color3.fromRGB(40, 180, 60), Color3.fromRGB(120, 70, 30)
-    elseif n == "Slime Zombie" then return Color3.fromRGB(140, 40, 200), Color3.fromRGB(180, 80, 255)
-    elseif n == "Super Phantom" then return Color3.fromRGB(20, 20, 20), Color3.fromRGB(180, 30, 30) end
-    return Color3.fromRGB(255, 50, 50), Color3.fromRGB(255, 255, 255)
+    local p = palette[model.Name] or defaultPair
+    return p[1], p[2]
 end
 
 local function drop(map, key)
@@ -934,14 +975,12 @@ MR.bind(S.RunService.RenderStepped, function()
     for _, model in ipairs(MR.Targets.list()) do
         alive[model] = true
         if V.ESP then
-            local fill, outline = colors(model)
             local h = highlights[model]
             if not h or not h.Parent then
-                h = MR.new("Highlight", {FillTransparency = 0.45, OutlineTransparency = 0, Adornee = model}, model)
+                local fill, outline = colors(model)
+                h = MR.new("Highlight", {FillColor = fill, OutlineColor = outline, FillTransparency = 0.45, OutlineTransparency = 0, Adornee = model}, model)
                 highlights[model] = h
             end
-            h.FillColor = fill
-            h.OutlineColor = outline
         else
             drop(highlights, model)
         end
@@ -1039,6 +1078,10 @@ UI.scale = autoScale()
 function UI.onTheme(fn)
     fn()
     UI.themed[#UI.themed + 1] = fn
+    return function()
+        local i = table.find(UI.themed, fn)
+        if i then table.remove(UI.themed, i) end
+    end
 end
 
 function UI.setHue(h)
@@ -1415,25 +1458,33 @@ MR.J:add(gui)
 local click = UI.root(gui)
 UI.gui, UI.click = gui, click
 
+local drag = {active = nil}
+
+MR.bind(UIS.InputChanged, function(input)
+    local d = drag.active
+    if d and input == d.input then
+        local delta = (input.Position - d.start) / UI.scale
+        d.win.Position = UDim2.fromOffset(d.pos.X.Offset + delta.X, d.pos.Y.Offset + delta.Y)
+    end
+end, "drag")
+
 function UI.makeDraggable(win, handle)
-    local dragging, dragStart, startPos, dragInput = false, nil, nil, nil
     MR.bind(handle.InputBegan, function(input)
-        if UI.isPointer(input) then
-            dragging = true
-            dragStart = input.Position
-            startPos = win.Position
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then dragging = false end
-            end)
-        end
+        if not UI.isPointer(input) then return end
+        local d = {win = win, start = input.Position, pos = win.Position, input = nil}
+        drag.active = d
+        local ended
+        ended = input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                ended:Disconnect()
+                if drag.active == d then drag.active = nil end
+            end
+        end)
     end, "drag")
     MR.bind(handle.InputChanged, function(input)
-        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then dragInput = input end
-    end, "drag")
-    MR.bind(UIS.InputChanged, function(input)
-        if dragging and input == dragInput then
-            local d = (input.Position - dragStart) / UI.scale
-            win.Position = UDim2.fromOffset(startPos.X.Offset + d.X, startPos.Y.Offset + d.Y)
+        local d = drag.active
+        if d and d.win == win and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            d.input = input
         end
     end, "drag")
 end
@@ -1740,6 +1791,7 @@ function UI.hudSet(name, on)
         if not e then return end
         entries[name] = nil
         e.alive = false
+        if e.off then e.off() end
         UI.tween(e.holder, expo, {Size = UDim2.fromOffset(0, 0)})
         task.delay(0.35, function() e.holder:Destroy() end)
         return
@@ -1752,7 +1804,7 @@ function UI.hudSet(name, on)
     local bar = MR.new("Frame", {Size = UDim2.new(0, 2, 1, 0), Position = UDim2.new(1, -2, 0, 0), BorderSizePixel = 0}, bg)
     local entry = {holder = holder, alive = true}
     entries[name] = entry
-    UI.onTheme(function()
+    entry.off = UI.onTheme(function()
         if entry.alive then
             text.TextColor3 = C.accent
             bar.BackgroundColor3 = C.accent

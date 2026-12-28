@@ -11,10 +11,17 @@ local function aliveHumanoid(model)
     if hum and hum.Health > 0 then return hum end
 end
 
+local nameBoss = setmetatable({}, {__mode = "k"})
+
 local function isBoss(model)
     if model:GetAttribute("Boss") == true or model:GetAttribute("$Boss") == true then return true end
-    local n = string.lower(model.Name)
-    return string.find(n, "boss", 1, true) ~= nil or string.find(n, "phantom", 1, true) ~= nil or string.find(n, "slime", 1, true) ~= nil or string.find(n, "king", 1, true) ~= nil
+    local c = nameBoss[model]
+    if c == nil then
+        local n = string.lower(model.Name)
+        c = string.find(n, "boss", 1, true) ~= nil or string.find(n, "phantom", 1, true) ~= nil or string.find(n, "slime", 1, true) ~= nil or string.find(n, "king", 1, true) ~= nil
+        nameBoss[model] = c
+    end
+    return c
 end
 
 function T.isNamedBoss(model)

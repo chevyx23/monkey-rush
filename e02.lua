@@ -56,6 +56,7 @@ local function step()
             local flat = Vector3.new(cur.X - spot.X, 0, cur.Z - spot.Z)
             if flat.Magnitude > 1.5 then
                 part.CFrame = CFrame.new(spot, Vector3.new(origin.X, spot.Y, origin.Z))
+                part.AssemblyLinearVelocity = Vector3.zero
             end
         end
     end

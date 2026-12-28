@@ -9,8 +9,10 @@ MR.Version = "2.0.0"
 MR.Alive = true
 MR.Errors = {}
 MR.ErrorCount = 0
+MR.ErrorKinds = 0
 MR.Caps = {
     hookmeta = type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" and type(checkcaller) == "function",
+    setnc = type(setnamecallmethod) == "function",
     writefile = type(writefile) == "function",
     clipboard = type(setclipboard) == "function"
 }
@@ -56,7 +58,8 @@ function MR.log(tag, err)
     local e = MR.Errors[key]
     if e then
         e.n = e.n + 1
-    else
+    elseif MR.ErrorKinds < 200 then
+        MR.ErrorKinds = MR.ErrorKinds + 1
         MR.Errors[key] = {n = 1, t = os.time()}
         if MR.Cfg.Debug then print("[MonkeyRush] " .. key) end
     end
