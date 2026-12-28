@@ -1,20 +1,50 @@
 repeat task.wait() until game:IsLoaded()
-local chunks = {}
-for i = 0, 10 do
-    table.insert(chunks, string.format("d%02d.lua", i))
+local BASE = "https://raw.githubusercontent.com/chevyx23/monkey-rush/main/"
+
+local function fail(msg)
+    warn("[MonkeyRush] " .. msg)
+    pcall(function()
+        game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Monkey Rush", Text = msg, Duration = 8})
+    end)
 end
-local full = {}
-for _, name in ipairs(chunks) do
-    local url = "https://raw.githubusercontent.com/chevyx23/monkey-rush/main/" .. name .. "?t=" .. tick()
-    local ok, src = pcall(game.HttpGet, game, url)
-    if ok and src and #src > 5 then
-        table.insert(full, src)
+
+local function fetch(name)
+    for attempt = 1, 3 do
+        local ok, res = pcall(game.HttpGet, game, BASE .. name .. "?t=" .. os.time() .. "_" .. attempt)
+        if ok and type(res) == "string" and #res > 0 and string.sub(res, 1, 3) ~= "404" then
+            return res
+        end
+        task.wait(0.4 * attempt)
     end
 end
-local combined = table.concat(full, "\n")
-local fn, err = loadstring(combined)
-if fn then
-    fn()
-else
-    warn("load error: " .. tostring(err))
+
+local manifest = fetch("manifest.txt")
+if not manifest then return fail("could not download manifest.txt") end
+
+local order = {}
+for name in string.gmatch(manifest, "[%w_]+") do
+    order[#order + 1] = name
+end
+if #order == 0 then return fail("manifest.txt is empty") end
+
+local compiled = {}
+for _, name in ipairs(order) do
+    local src = fetch(name .. ".lua")
+    if not src then return fail("could not download " .. name .. ".lua") end
+    local fn, err = loadstring(src, "=" .. name)
+    if not fn then return fail("syntax error in " .. name .. ": " .. tostring(err)) end
+    compiled[#compiled + 1] = {name = name, fn = fn}
+end
+
+local MR = {}
+for _, c in ipairs(compiled) do
+    local ok, ret = pcall(c.fn, MR)
+    if not ok then
+        if MR.Unload then pcall(MR.Unload) end
+        return fail("runtime error in " .. c.name .. ": " .. tostring(ret))
+    end
+    if ret ~= c.name then
+        if MR.Unload then pcall(MR.Unload) end
+        return fail(c.name .. " did not finish (truncated upload?)")
+    end
 end
