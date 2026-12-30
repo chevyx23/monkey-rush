@@ -26,6 +26,8 @@ local function nextSlot(tool)
     return n
 end
 
+A.Stats = {shots = 0, damage = 0, since = os.clock(), stop = nil}
+
 local function origin(tool, fallback)
     local handle = tool:FindFirstChild("Handle")
     if not handle then return fallback end
@@ -235,7 +237,32 @@ end, function()
         end
     end
     fireCount = fireCount + #list
+    A.Stats.shots = A.Stats.shots + #list
 end, "aura")
+
+local seenHp = setmetatable({}, {__mode = "k"})
+local statsWasOn = false
+
+MR.loop(0.2, function()
+    local st = A.Stats
+    if Cfg.Enabled and not statsWasOn then
+        st.shots, st.damage, st.since, st.stop = 0, 0, os.clock(), nil
+        statsWasOn = true
+    elseif not Cfg.Enabled and statsWasOn then
+        st.stop = os.clock()
+        statsWasOn = false
+    end
+    if not Cfg.Enabled then return end
+    for _, model in ipairs(MR.Targets.list()) do
+        local hum = MR.Targets.humanoid(model)
+        if hum then
+            local hp = hum.Health
+            local prev = seenHp[hum]
+            if prev and hp < prev then st.damage = st.damage + (prev - hp) end
+            seenHp[hum] = hp
+        end
+    end
+end, "aura-stats")
 
 A.onCapture = function(tool, tpl)
     local a1 = tpl.args[1]
