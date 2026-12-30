@@ -1003,7 +1003,6 @@ local Cfg = MR.Cfg
 local TS = S.TweenService
 
 Cfg.Cape = {Enabled = false, Color = 1, Length = 4}
-Cfg.ChinaHat = {Enabled = false, Color = 1}
 Cfg.Trail = {Enabled = false, Color = 11, Life = 8}
 Cfg.JumpFx = {Enabled = false, Color = 1}
 Cfg.Headless = {Enabled = false}
@@ -1078,39 +1077,6 @@ MR.bind(S.RunService.RenderStepped, function()
     local angle = 6 + math.clamp(fwd * 1.6, 0, 65) + math.clamp(-v.Y * 0.6, 0, 40) + sway
     m.C0 = CFrame.new(0, torso.Size.Y / 2 - 0.1, torso.Size.Z / 2 + 0.1) * CFrame.Angles(-math.rad(angle), 0, 0)
 end, "cape-swing")
-
-local hat = {}
-
-local function killHat()
-    if hat.folder then pcall(function() hat.folder:Destroy() end) end
-    hat = {}
-end
-
-MR.loop(0.25, function()
-    local c = Cfg.ChinaHat
-    local hum, char = MR.humanoid()
-    local head = char and char:FindFirstChild("Head")
-    if not c.Enabled or not head then
-        if hat.folder then killHat() end
-        return
-    end
-    if hat.folder and (not hat.folder.Parent or hat.head ~= head) then killHat() end
-    if not hat.folder then
-        local folder = MR.new("Folder", {Name = "MonkeyHat"}, char)
-        local parts = {}
-        for i = 1, 8 do
-            local t = (i - 1) / 7
-            local r = 1.9 * (1 - t) + 0.12
-            local y = head.Size.Y / 2 + 0.08 + (i - 1) * 0.15
-            local p = MR.new("Part", {Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.15, r * 2, r * 2), CanCollide = false, CanQuery = false, CanTouch = false, Massless = true, Material = Enum.Material.Neon, Transparency = 0.1, CFrame = head.CFrame * CFrame.new(0, y, 0) * CFrame.Angles(0, 0, math.pi / 2)}, folder)
-            MR.new("WeldConstraint", {Part0 = head, Part1 = p}, p)
-            parts[i] = p
-        end
-        hat = {folder = folder, head = head, parts = parts}
-    end
-    local col = MR.palette(c.Color)
-    for _, p in ipairs(hat.parts) do p.Color = col end
-end, "chinahat")
 
 local trail = {}
 
@@ -1240,6 +1206,7 @@ MR.loop(0.25, function()
 end, "headless")
 
 local SKINS = {
+    {"Purple", Color3.fromRGB(129, 0, 255), Enum.Material.Neon},
     {"Gold", Color3.fromRGB(255, 200, 40), Enum.Material.Metal},
     {"Ice", Color3.fromRGB(150, 220, 255), Enum.Material.Ice},
     {"Lava", Color3.fromRGB(255, 80, 0), Enum.Material.Neon},
@@ -1411,7 +1378,6 @@ end, "anim")
 
 table.insert(MR.Hooks, function()
     killCape()
-    killHat()
     killTrail()
     unhide()
     skinRestore()
@@ -1673,6 +1639,381 @@ end)
 
 return "e05d"
 ]=====]
+order[#order + 1] = 'e05e'
+SRC['e05e'] = [=====[local MR = ...
+local S, LP = MR.S, MR.LP
+local Cfg = MR.Cfg
+local L = S.Lighting
+local TS = S.TweenService
+local RS = S.RunService
+
+Cfg.AutoEquip = {Enabled = false}
+Cfg.CamLock = {Enabled = false, Smooth = 35, Range = 0}
+Cfg.FaceTarget = {Enabled = false}
+Cfg.Breadcrumbs = {Enabled = false, Color = 1, Life = 8}
+Cfg.BoxESP = {Enabled = false}
+Cfg.DmgNumbers = {Enabled = false}
+Cfg.BHop = {Enabled = false}
+Cfg.Spin = {Enabled = false, Speed = 10}
+Cfg.SlowFall = {Enabled = false, Speed = 20}
+Cfg.NoFog = {Enabled = false}
+Cfg.NoShadows = {Enabled = false}
+Cfg.Brightness = {Enabled = false, Value = 3}
+Cfg.NoEffects = {Enabled = false}
+Cfg.Stats = {Enabled = false}
+Cfg.Zoom = {Enabled = false}
+Cfg.FpsUnlock = {Enabled = false}
+Cfg.Glow = {Enabled = false, Color = 1}
+Cfg.Sparkles = {Enabled = false, Color = 1}
+
+local fx = workspace:FindFirstChild("MonkeyFx")
+if not fx then
+    fx = MR.new("Folder", {Name = "MonkeyFx"}, workspace)
+    MR.J:add(fx)
+end
+
+local function nearest(root, range, needSight)
+    local best, bd = nil, math.huge
+    local sorted = {}
+    for _, m in ipairs(MR.Targets.list()) do
+        local hum = MR.Targets.humanoid(m)
+        local part = MR.Targets.aim(m, true)
+        if hum and part and hum.Health > 0 then
+            local d = (part.Position - root.Position).Magnitude
+            if range <= 0 or d <= range then sorted[#sorted + 1] = {part = part, d = d} end
+        end
+    end
+    table.sort(sorted, function(a, b) return a.d < b.d end)
+    local tests = 0
+    for _, c in ipairs(sorted) do
+        if not needSight then return c.part end
+        tests = tests + 1
+        if tests > 4 then break end
+        if MR.Rays.clear(workspace.CurrentCamera.CFrame.Position, c.part.Position) then return c.part end
+    end
+    return best
+end
+
+MR.loop(0.5, function()
+    if not Cfg.AutoEquip.Enabled then return end
+    local hum, char = MR.humanoid()
+    if not hum or char:FindFirstChildOfClass("Tool") then return end
+    local bp = LP:FindFirstChildOfClass("Backpack")
+    if not bp then return end
+    local pick
+    for _, t in ipairs(bp:GetChildren()) do
+        if t:IsA("Tool") then
+            pick = pick or t
+            if MR.Aura.isGun and MR.Aura.isGun(t) then
+                pick = t
+                break
+            end
+        end
+    end
+    if pick then hum:EquipTool(pick) end
+end, "autoequip")
+
+RS:BindToRenderStep("MonkeyCamLock", Enum.RenderPriority.Camera.Value + 1, function()
+    if not MR.Alive or not Cfg.CamLock.Enabled then return end
+    local hum, char = MR.humanoid()
+    local root = hum and MR.rootOf(char)
+    local cam = workspace.CurrentCamera
+    if not root or not cam then return end
+    local part = nearest(root, Cfg.CamLock.Range, true)
+    if not part then return end
+    local want = CFrame.lookAt(cam.CFrame.Position, part.Position)
+    cam.CFrame = cam.CFrame:Lerp(want, math.clamp(Cfg.CamLock.Smooth / 100, 0.05, 1))
+end)
+MR.J:add(function() pcall(function() RS:UnbindFromRenderStep("MonkeyCamLock") end) end)
+
+MR.bind(RS.Heartbeat, function(dt)
+    local hum, char = MR.humanoid()
+    local root = hum and MR.rootOf(char)
+    if not root then return end
+    if Cfg.FaceTarget.Enabled then
+        local part = nearest(root, 0, false)
+        if part then
+            local p = part.Position
+            root.CFrame = CFrame.lookAt(root.Position, Vector3.new(p.X, root.Position.Y, p.Z))
+        end
+    end
+    if Cfg.Spin.Enabled then
+        root.CFrame = root.CFrame * CFrame.Angles(0, math.rad(Cfg.Spin.Speed * 36 * dt), 0)
+    end
+    if Cfg.SlowFall.Enabled then
+        local v = root.AssemblyLinearVelocity
+        if v.Y < -Cfg.SlowFall.Speed then
+            root.AssemblyLinearVelocity = Vector3.new(v.X, -Cfg.SlowFall.Speed, v.Z)
+        end
+    end
+end, "movefx")
+
+MR.loop(0.05, function()
+    if not Cfg.BHop.Enabled then return end
+    local hum = MR.humanoid()
+    if hum and hum.MoveDirection.Magnitude > 0 and hum.FloorMaterial ~= Enum.Material.Air then
+        hum.Jump = true
+    end
+end, "bhop")
+
+local crumbs = {}
+local lastCrumb
+
+MR.loop(0.1, function()
+    local c = Cfg.Breadcrumbs
+    if not c.Enabled then
+        if #crumbs > 0 then
+            for _, p in ipairs(crumbs) do pcall(function() p:Destroy() end) end
+            crumbs = {}
+        end
+        lastCrumb = nil
+        return
+    end
+    local hum, char = MR.humanoid()
+    local root = hum and MR.rootOf(char)
+    if not root then return end
+    local drop = hum.RigType == Enum.HumanoidRigType.R6 and 2.6 or (hum.HipHeight + root.Size.Y / 2 - 0.2)
+    local pos = root.Position - Vector3.new(0, drop, 0)
+    if lastCrumb and (pos - lastCrumb).Magnitude < 2.5 then return end
+    lastCrumb = pos
+    local p = MR.new("Part", {Shape = Enum.PartType.Ball, Size = Vector3.new(0.6, 0.6, 0.6), Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Color = MR.palette(c.Color), Transparency = 0.1, Position = pos}, fx)
+    crumbs[#crumbs + 1] = p
+    TS:Create(p, TweenInfo.new(c.Life, Enum.EasingStyle.Linear), {Transparency = 1, Size = Vector3.new(0.2, 0.2, 0.2)}):Play()
+    task.delay(c.Life + 0.1, function()
+        local i = table.find(crumbs, p)
+        if i then table.remove(crumbs, i) end
+        p:Destroy()
+    end)
+    while #crumbs > 150 do
+        local old = table.remove(crumbs, 1)
+        old:Destroy()
+    end
+end, "breadcrumbs")
+
+local boxes = setmetatable({}, {__mode = "k"})
+
+local function clearBoxes()
+    for m, b in pairs(boxes) do
+        pcall(function() b:Destroy() end)
+        boxes[m] = nil
+    end
+end
+
+MR.loop(0.25, function()
+    if not Cfg.BoxESP.Enabled then
+        if next(boxes) then clearBoxes() end
+        return
+    end
+    local n = 0
+    for _, m in ipairs(MR.Targets.list()) do
+        n = n + 1
+        if n > 60 then break end
+        local b = boxes[m]
+        if not b or not b.Parent then
+            local root = MR.Targets.root(m)
+            if root then
+                boxes[m] = MR.new("BoxHandleAdornment", {Adornee = root, Size = m:GetExtentsSize(), AlwaysOnTop = true, ZIndex = 1, Transparency = 0.65, Color3 = MR.Targets.isNamedBoss(m) and Color3.fromRGB(180, 60, 255) or Color3.fromRGB(255, 60, 60)}, m)
+            end
+        end
+    end
+end, "boxesp")
+
+local lastHp = setmetatable({}, {__mode = "k"})
+local active = 0
+
+local function abbr(n)
+    if n >= 1e6 then return string.format("%.1fM", n / 1e6) end
+    if n >= 1e3 then return string.format("%.1fK", n / 1e3) end
+    return tostring(math.floor(n))
+end
+
+local function popup(part, amount)
+    if active >= 25 then return end
+    active = active + 1
+    local bb = MR.new("BillboardGui", {Size = UDim2.fromOffset(100, 30), StudsOffset = Vector3.new(math.random(-10, 10) / 10, 2, 0), AlwaysOnTop = true, Adornee = part}, part)
+    local lbl = MR.new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = abbr(amount), TextColor3 = Color3.fromRGB(255, 220, 80), Font = Enum.Font.GothamBold, TextSize = 20, TextStrokeTransparency = 0.3}, bb)
+    TS:Create(bb, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {StudsOffset = bb.StudsOffset + Vector3.new(0, 3, 0)}):Play()
+    TS:Create(lbl, TweenInfo.new(0.8, Enum.EasingStyle.Linear), {TextTransparency = 1, TextStrokeTransparency = 1}):Play()
+    task.delay(0.85, function()
+        active = active - 1
+        bb:Destroy()
+    end)
+end
+
+MR.loop(0.1, function()
+    if not Cfg.DmgNumbers.Enabled then return end
+    for _, m in ipairs(MR.Targets.list()) do
+        local hum = MR.Targets.humanoid(m)
+        local part = MR.Targets.root(m)
+        if hum and part then
+            local hp = hum.Health
+            local prev = lastHp[hum]
+            if prev and hp < prev then popup(part, prev - hp) end
+            lastHp[hum] = hp
+        end
+    end
+end, "dmgnumbers")
+
+local saved = {}
+
+local function keep(key, getter)
+    if saved[key] == nil then saved[key] = getter() end
+end
+
+local fxState = setmetatable({}, {__mode = "k"})
+
+MR.loop(0.25, function()
+    local atm = L:FindFirstChildOfClass("Atmosphere")
+    if Cfg.NoFog.Enabled then
+        keep("FogEnd", function() return L.FogEnd end)
+        keep("FogStart", function() return L.FogStart end)
+        L.FogEnd = 1000000
+        L.FogStart = 999999
+        if atm and atm.Name ~= "MonkeyAtmosphere" then
+            keep("atmDensity", function() return atm.Density end)
+            keep("atmHaze", function() return atm.Haze end)
+            atm.Density = 0
+            atm.Haze = 0
+        end
+    elseif saved.FogEnd ~= nil then
+        L.FogEnd = saved.FogEnd
+        L.FogStart = saved.FogStart
+        if atm and saved.atmDensity ~= nil then
+            atm.Density = saved.atmDensity
+            atm.Haze = saved.atmHaze
+        end
+        saved.FogEnd, saved.FogStart, saved.atmDensity, saved.atmHaze = nil, nil, nil, nil
+    end
+    if Cfg.NoShadows.Enabled then
+        keep("Shadows", function() return L.GlobalShadows end)
+        L.GlobalShadows = false
+    elseif saved.Shadows ~= nil then
+        L.GlobalShadows = saved.Shadows
+        saved.Shadows = nil
+    end
+    if Cfg.Brightness.Enabled then
+        keep("Brightness", function() return L.Brightness end)
+        L.Brightness = Cfg.Brightness.Value
+    elseif saved.Brightness ~= nil then
+        L.Brightness = saved.Brightness
+        saved.Brightness = nil
+    end
+    if Cfg.NoEffects.Enabled then
+        for _, e in ipairs(L:GetChildren()) do
+            if e:IsA("PostEffect") and e.Name ~= "MonkeyTint" then
+                if fxState[e] == nil then fxState[e] = e.Enabled end
+                e.Enabled = false
+            end
+        end
+    else
+        for e, v in pairs(fxState) do
+            if e.Parent then e.Enabled = v end
+            fxState[e] = nil
+        end
+    end
+end, "worldfx")
+
+local statGui = MR.new("ScreenGui", {Name = "MonkeyStats", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 120, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Enabled = false}, MR.guiParent())
+MR.J:add(statGui)
+local statLbl = MR.new("TextLabel", {Size = UDim2.fromOffset(220, 22), Position = UDim2.new(0, 10, 0.3, 0), BackgroundTransparency = 1, Text = "", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left, TextStrokeTransparency = 0.4}, statGui)
+local frames = 0
+
+MR.bind(RS.RenderStepped, function() frames = frames + 1 end, "fps")
+
+MR.loop(0.5, function()
+    statGui.Enabled = Cfg.Stats.Enabled and MR.GuiReady == true
+    if not Cfg.Stats.Enabled then return end
+    local t0 = os.clock()
+    local f0 = frames
+    task.wait(0.5)
+    local fps = (frames - f0) / math.max(os.clock() - t0, 0.001)
+    local ping = 0
+    pcall(function() ping = LP:GetNetworkPing() * 1000 end)
+    statLbl.Text = string.format("FPS %d   PING %d ms   ZOMBIES %d", math.floor(fps + 0.5), math.floor(ping + 0.5), #MR.Targets.list())
+end, "stats")
+
+local zoomSaved
+local fpsSaved
+
+MR.loop(0.5, function()
+    if Cfg.Zoom.Enabled then
+        if not zoomSaved then zoomSaved = {LP.CameraMaxZoomDistance, LP.CameraMinZoomDistance} end
+        LP.CameraMaxZoomDistance = 1000
+        LP.CameraMinZoomDistance = 0.5
+    elseif zoomSaved then
+        LP.CameraMaxZoomDistance = zoomSaved[1]
+        LP.CameraMinZoomDistance = zoomSaved[2]
+        zoomSaved = nil
+    end
+    if type(setfpscap) == "function" then
+        if Cfg.FpsUnlock.Enabled then
+            if not fpsSaved then fpsSaved = true end
+            pcall(setfpscap, 999)
+        elseif fpsSaved then
+            pcall(setfpscap, 60)
+            fpsSaved = nil
+        end
+    end
+end, "misc")
+
+local glow, spark
+
+local function killGlow()
+    if glow then pcall(function() glow:Destroy() end) glow = nil end
+end
+
+local function killSpark()
+    if spark then pcall(function() spark:Destroy() end) spark = nil end
+end
+
+MR.loop(0.25, function()
+    local hum, char = MR.humanoid()
+    local root = char and MR.rootOf(char)
+    if Cfg.Glow.Enabled and char then
+        if glow and (not glow.Parent or glow.Adornee ~= char) then killGlow() end
+        if not glow then
+            glow = MR.new("Highlight", {Name = "MonkeyGlow", Adornee = char, FillTransparency = 0.6, OutlineTransparency = 0, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop}, char)
+        end
+        local col = MR.palette(Cfg.Glow.Color)
+        glow.FillColor = col
+        glow.OutlineColor = col
+    else
+        killGlow()
+    end
+    if Cfg.Sparkles.Enabled and root then
+        if spark and (not spark.Parent or spark.Parent ~= root) then killSpark() end
+        if not spark then
+            spark = MR.new("ParticleEmitter", {Name = "MonkeySparkles", Rate = 25, Lifetime = NumberRange.new(0.8, 1.2), Speed = NumberRange.new(1, 3), SpreadAngle = Vector2.new(360, 360), LightEmission = 1, Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.4), NumberSequenceKeypoint.new(1, 0)})}, root)
+        end
+        spark.Color = ColorSequence.new(MR.palette(Cfg.Sparkles.Color))
+    else
+        killSpark()
+    end
+end, "glowfx")
+
+table.insert(MR.Hooks, function()
+    for _, p in ipairs(crumbs) do pcall(function() p:Destroy() end) end
+    clearBoxes()
+    killGlow()
+    killSpark()
+    if saved.FogEnd ~= nil then
+        L.FogEnd = saved.FogEnd
+        L.FogStart = saved.FogStart
+    end
+    if saved.Shadows ~= nil then L.GlobalShadows = saved.Shadows end
+    if saved.Brightness ~= nil then L.Brightness = saved.Brightness end
+    for e, v in pairs(fxState) do
+        if e.Parent then e.Enabled = v end
+    end
+    if zoomSaved then
+        LP.CameraMaxZoomDistance = zoomSaved[1]
+        LP.CameraMinZoomDistance = zoomSaved[2]
+    end
+    if fpsSaved and type(setfpscap) == "function" then pcall(setfpscap, 60) end
+end)
+
+return "e05e"
+]=====]
 order[#order + 1] = 'e06'
 SRC['e06'] = [=====[local MR = ...
 local S, LP = MR.S, MR.LP
@@ -1824,10 +2165,14 @@ C.accent = Color3.fromHSV(UI.hue, 1, 1)
 
 local function autoScale()
     local cam = workspace.CurrentCamera
-    local x = cam and cam.ViewportSize.X or 1920
-    if UI.touch then return 0.5 end
-    return math.max(x / 1920, 0.68)
+    local v = cam and cam.ViewportSize or Vector2.new(1920, 1080)
+    if UI.touch then
+        return math.clamp(math.floor(v.Y / 2340 * 20 + 0.5) / 20, 0.4, 0.8)
+    end
+    return math.max(v.X / 1920, 0.68)
 end
+UI.autoScale = autoScale
+UI.auto = true
 UI.scale = autoScale()
 
 function UI.onTheme(fn)
@@ -2652,9 +2997,20 @@ learn = aura:toggle("Learn payload", false, function(v)
     end
 end)
 
+Combat:module("Auto Equip", function(on) Cfg.AutoEquip.Enabled = on end)
+local camLock = Combat:module("Camera Lock", function(on) Cfg.CamLock.Enabled = on end)
+camLock:slider("Smoothness", 5, 100, Cfg.CamLock.Smooth, function(v) Cfg.CamLock.Smooth = v end, 5, function(v) return v .. "%" end)
+camLock:slider("Range", 0, 500, Cfg.CamLock.Range, function(v) Cfg.CamLock.Range = v end, 10, function(v) return v == 0 and "unlimited" or tostring(v) end)
+Combat:module("Face Target", function(on) Cfg.FaceTarget.Enabled = on end)
+
 Visuals:module("ESP", function(on) Cfg.Visual.ESP = on end)
 Visuals:module("Tracers", function(on) Cfg.Visual.Tracers = on end)
 Visuals:module("NameTags", function(on) Cfg.Visual.NameTags = on end)
+local crumbMod = Visuals:module("Breadcrumbs", function(on) Cfg.Breadcrumbs.Enabled = on end)
+crumbMod:slider("Colour", 1, MR.PaletteCount, Cfg.Breadcrumbs.Color, function(v) Cfg.Breadcrumbs.Color = math.floor(v + 0.5) end, 1, function(v) return MR.paletteName(math.floor(v + 0.5)) end)
+crumbMod:slider("Lifetime", 2, 30, Cfg.Breadcrumbs.Life, function(v) Cfg.Breadcrumbs.Life = v end, 1, function(v) return v .. " s" end)
+Visuals:module("Box ESP", function(on) Cfg.BoxESP.Enabled = on end)
+Visuals:module("Damage Numbers", function(on) Cfg.DmgNumbers.Enabled = on end)
 local fov = Visuals:module("FOV", function(on) Cfg.FOV.Enabled = on end)
 fov:slider("Field of view", 30, 120, Cfg.FOV.Value, function(v) Cfg.FOV.Value = v end)
 
@@ -2663,6 +3019,11 @@ speed:slider("Speed", 16, 120, Cfg.Speed.Value, function(v) Cfg.Speed.Value = v 
 speed:slider("Contact range", 1, 20, Cfg.Speed.Range, function(v) Cfg.Speed.Range = v end)
 local fly = Movement:module("Fly", function(on) Cfg.Fly.Enabled = on end)
 fly:slider("Speed", 10, 150, Cfg.Fly.Speed, function(v) Cfg.Fly.Speed = v end)
+Movement:module("Bunny Hop", function(on) Cfg.BHop.Enabled = on end)
+local spinMod = Movement:module("Spin", function(on) Cfg.Spin.Enabled = on end)
+spinMod:slider("Speed", 1, 30, Cfg.Spin.Speed, function(v) Cfg.Spin.Speed = v end)
+local sfMod = Movement:module("Slow Fall", function(on) Cfg.SlowFall.Enabled = on end)
+sfMod:slider("Fall speed", 5, 60, Cfg.SlowFall.Speed, function(v) Cfg.SlowFall.Speed = v end, 5)
 Movement:module("No Clip", function(on) Cfg.NoClip.Enabled = on end)
 Movement:module("Infinite Jump", function(on) Cfg.InfJump.Enabled = on end)
 local hj = Movement:module("High Jump", function(on) Cfg.HighJump.Enabled = on end)
@@ -2681,8 +3042,6 @@ end
 local cape = Cosmetics:module("Cape", function(on) Cfg.Cape.Enabled = on end)
 colorSlider(cape, Cfg.Cape)
 cape:slider("Length", 2, 7, Cfg.Cape.Length, function(v) Cfg.Cape.Length = v end, 0.5)
-local hatMod = Cosmetics:module("China Hat", function(on) Cfg.ChinaHat.Enabled = on end)
-colorSlider(hatMod, Cfg.ChinaHat)
 local trailMod = Cosmetics:module("Player Trails", function(on) Cfg.Trail.Enabled = on end)
 colorSlider(trailMod, Cfg.Trail)
 trailMod:slider("Length", 2, 30, Cfg.Trail.Life, function(v) Cfg.Trail.Life = v end, 1)
@@ -2691,9 +3050,18 @@ colorSlider(jumpMod, Cfg.JumpFx)
 Cosmetics:module("Headless", function(on) Cfg.Headless.Enabled = on end)
 local skinMod = Cosmetics:module("Skin Changer", function(on) Cfg.Skin.Enabled = on end)
 skinMod:slider("Skin", 1, MR.SkinCount, Cfg.Skin.Preset, function(v) Cfg.Skin.Preset = math.floor(v + 0.5) end, 1, function(v) return MR.skinName(math.floor(v + 0.5)) end)
+local glowMod = Cosmetics:module("Glow", function(on) Cfg.Glow.Enabled = on end)
+colorSlider(glowMod, Cfg.Glow)
+local sparkMod = Cosmetics:module("Sparkles", function(on) Cfg.Sparkles.Enabled = on end)
+colorSlider(sparkMod, Cfg.Sparkles)
 local animMod = Cosmetics:module("Animation Changer", function(on) Cfg.Anim.Enabled = on end)
 animMod:slider("Pack", 1, MR.PackCount, Cfg.Anim.Pack, function(v) Cfg.Anim.Pack = math.floor(v + 0.5) end, 1, function(v) return MR.packName(math.floor(v + 0.5)) end)
 
+World:module("No Fog", function(on) Cfg.NoFog.Enabled = on end)
+World:module("No Shadows", function(on) Cfg.NoShadows.Enabled = on end)
+World:module("Remove Effects", function(on) Cfg.NoEffects.Enabled = on end)
+local brMod = World:module("Brightness", function(on) Cfg.Brightness.Enabled = on end)
+brMod:slider("Level", 0, 10, Cfg.Brightness.Value, function(v) Cfg.Brightness.Value = v end, 0.5)
 local skyMod = World:module("Custom Sky", function(on) Cfg.Sky.Enabled = on end)
 skyMod:slider("Sky", 1, MR.SkyCount, Cfg.Sky.Preset, function(v) Cfg.Sky.Preset = math.floor(v + 0.5) end, 1, function(v) return MR.skyName(math.floor(v + 0.5)) end)
 
@@ -2733,6 +3101,9 @@ mus:button("Rescan files", function()
 end)
 
 Misc:module("Anti AFK", function(on) Cfg.AntiAFK.Enabled = on end)
+Misc:module("Stats Display", function(on) Cfg.Stats.Enabled = on end)
+Misc:module("Zoom Unlock", function(on) Cfg.Zoom.Enabled = on end)
+Misc:module("FPS Unlock", function(on) Cfg.FpsUnlock.Enabled = on end)
 
 for _, m in ipairs(UI.mods) do UI.optBind(m) end
 
@@ -2822,7 +3193,28 @@ function settings.addOpt(h)
     end
 end
 UI.optSlider(settings, "Hue", 0, 360, math.floor(UI.hue * 360 + 0.5), function(v) UI.setHue(v / 360) end)
-UI.optSlider(settings, "GUI scale", 40, 120, math.floor(UI.scale * 100 + 0.5), function(v) UI.setScale(v / 100) end, 5, function(v) return v .. "%" end)
+local autoToggle
+local scaleSlider
+autoToggle = UI.optToggle(settings, "Auto scale", true, function(v)
+    UI.auto = v
+    if v then
+        UI.setScale(UI.autoScale())
+        scaleSlider.set(math.floor(UI.scale * 100 + 0.5), true)
+    end
+end)
+scaleSlider = UI.optSlider(settings, "GUI scale", 35, 120, math.floor(UI.scale * 100 + 0.5), function(v)
+    UI.auto = false
+    autoToggle.set(false, true)
+    UI.setScale(v / 100)
+end, 5, function(v) return v .. "%" end)
+MR.loop(1, function()
+    if not UI.auto then return end
+    local want = UI.autoScale()
+    if math.abs(want - UI.scale) > 0.001 then
+        UI.setScale(want)
+        scaleSlider.set(math.floor(UI.scale * 100 + 0.5), true)
+    end
+end, "autoscale")
 UI.optToggle(settings, "Background blur", true, function(v)
     blurOn = v
     if shown then setBlur(v) end

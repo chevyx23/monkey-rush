@@ -36,9 +36,20 @@ learn = aura:toggle("Learn payload", false, function(v)
     end
 end)
 
+Combat:module("Auto Equip", function(on) Cfg.AutoEquip.Enabled = on end)
+local camLock = Combat:module("Camera Lock", function(on) Cfg.CamLock.Enabled = on end)
+camLock:slider("Smoothness", 5, 100, Cfg.CamLock.Smooth, function(v) Cfg.CamLock.Smooth = v end, 5, function(v) return v .. "%" end)
+camLock:slider("Range", 0, 500, Cfg.CamLock.Range, function(v) Cfg.CamLock.Range = v end, 10, function(v) return v == 0 and "unlimited" or tostring(v) end)
+Combat:module("Face Target", function(on) Cfg.FaceTarget.Enabled = on end)
+
 Visuals:module("ESP", function(on) Cfg.Visual.ESP = on end)
 Visuals:module("Tracers", function(on) Cfg.Visual.Tracers = on end)
 Visuals:module("NameTags", function(on) Cfg.Visual.NameTags = on end)
+local crumbMod = Visuals:module("Breadcrumbs", function(on) Cfg.Breadcrumbs.Enabled = on end)
+crumbMod:slider("Colour", 1, MR.PaletteCount, Cfg.Breadcrumbs.Color, function(v) Cfg.Breadcrumbs.Color = math.floor(v + 0.5) end, 1, function(v) return MR.paletteName(math.floor(v + 0.5)) end)
+crumbMod:slider("Lifetime", 2, 30, Cfg.Breadcrumbs.Life, function(v) Cfg.Breadcrumbs.Life = v end, 1, function(v) return v .. " s" end)
+Visuals:module("Box ESP", function(on) Cfg.BoxESP.Enabled = on end)
+Visuals:module("Damage Numbers", function(on) Cfg.DmgNumbers.Enabled = on end)
 local fov = Visuals:module("FOV", function(on) Cfg.FOV.Enabled = on end)
 fov:slider("Field of view", 30, 120, Cfg.FOV.Value, function(v) Cfg.FOV.Value = v end)
 
@@ -47,6 +58,11 @@ speed:slider("Speed", 16, 120, Cfg.Speed.Value, function(v) Cfg.Speed.Value = v 
 speed:slider("Contact range", 1, 20, Cfg.Speed.Range, function(v) Cfg.Speed.Range = v end)
 local fly = Movement:module("Fly", function(on) Cfg.Fly.Enabled = on end)
 fly:slider("Speed", 10, 150, Cfg.Fly.Speed, function(v) Cfg.Fly.Speed = v end)
+Movement:module("Bunny Hop", function(on) Cfg.BHop.Enabled = on end)
+local spinMod = Movement:module("Spin", function(on) Cfg.Spin.Enabled = on end)
+spinMod:slider("Speed", 1, 30, Cfg.Spin.Speed, function(v) Cfg.Spin.Speed = v end)
+local sfMod = Movement:module("Slow Fall", function(on) Cfg.SlowFall.Enabled = on end)
+sfMod:slider("Fall speed", 5, 60, Cfg.SlowFall.Speed, function(v) Cfg.SlowFall.Speed = v end, 5)
 Movement:module("No Clip", function(on) Cfg.NoClip.Enabled = on end)
 Movement:module("Infinite Jump", function(on) Cfg.InfJump.Enabled = on end)
 local hj = Movement:module("High Jump", function(on) Cfg.HighJump.Enabled = on end)
@@ -65,8 +81,6 @@ end
 local cape = Cosmetics:module("Cape", function(on) Cfg.Cape.Enabled = on end)
 colorSlider(cape, Cfg.Cape)
 cape:slider("Length", 2, 7, Cfg.Cape.Length, function(v) Cfg.Cape.Length = v end, 0.5)
-local hatMod = Cosmetics:module("China Hat", function(on) Cfg.ChinaHat.Enabled = on end)
-colorSlider(hatMod, Cfg.ChinaHat)
 local trailMod = Cosmetics:module("Player Trails", function(on) Cfg.Trail.Enabled = on end)
 colorSlider(trailMod, Cfg.Trail)
 trailMod:slider("Length", 2, 30, Cfg.Trail.Life, function(v) Cfg.Trail.Life = v end, 1)
@@ -75,9 +89,18 @@ colorSlider(jumpMod, Cfg.JumpFx)
 Cosmetics:module("Headless", function(on) Cfg.Headless.Enabled = on end)
 local skinMod = Cosmetics:module("Skin Changer", function(on) Cfg.Skin.Enabled = on end)
 skinMod:slider("Skin", 1, MR.SkinCount, Cfg.Skin.Preset, function(v) Cfg.Skin.Preset = math.floor(v + 0.5) end, 1, function(v) return MR.skinName(math.floor(v + 0.5)) end)
+local glowMod = Cosmetics:module("Glow", function(on) Cfg.Glow.Enabled = on end)
+colorSlider(glowMod, Cfg.Glow)
+local sparkMod = Cosmetics:module("Sparkles", function(on) Cfg.Sparkles.Enabled = on end)
+colorSlider(sparkMod, Cfg.Sparkles)
 local animMod = Cosmetics:module("Animation Changer", function(on) Cfg.Anim.Enabled = on end)
 animMod:slider("Pack", 1, MR.PackCount, Cfg.Anim.Pack, function(v) Cfg.Anim.Pack = math.floor(v + 0.5) end, 1, function(v) return MR.packName(math.floor(v + 0.5)) end)
 
+World:module("No Fog", function(on) Cfg.NoFog.Enabled = on end)
+World:module("No Shadows", function(on) Cfg.NoShadows.Enabled = on end)
+World:module("Remove Effects", function(on) Cfg.NoEffects.Enabled = on end)
+local brMod = World:module("Brightness", function(on) Cfg.Brightness.Enabled = on end)
+brMod:slider("Level", 0, 10, Cfg.Brightness.Value, function(v) Cfg.Brightness.Value = v end, 0.5)
 local skyMod = World:module("Custom Sky", function(on) Cfg.Sky.Enabled = on end)
 skyMod:slider("Sky", 1, MR.SkyCount, Cfg.Sky.Preset, function(v) Cfg.Sky.Preset = math.floor(v + 0.5) end, 1, function(v) return MR.skyName(math.floor(v + 0.5)) end)
 
@@ -117,6 +140,9 @@ mus:button("Rescan files", function()
 end)
 
 Misc:module("Anti AFK", function(on) Cfg.AntiAFK.Enabled = on end)
+Misc:module("Stats Display", function(on) Cfg.Stats.Enabled = on end)
+Misc:module("Zoom Unlock", function(on) Cfg.Zoom.Enabled = on end)
+Misc:module("FPS Unlock", function(on) Cfg.FpsUnlock.Enabled = on end)
 
 for _, m in ipairs(UI.mods) do UI.optBind(m) end
 
@@ -206,7 +232,28 @@ function settings.addOpt(h)
     end
 end
 UI.optSlider(settings, "Hue", 0, 360, math.floor(UI.hue * 360 + 0.5), function(v) UI.setHue(v / 360) end)
-UI.optSlider(settings, "GUI scale", 40, 120, math.floor(UI.scale * 100 + 0.5), function(v) UI.setScale(v / 100) end, 5, function(v) return v .. "%" end)
+local autoToggle
+local scaleSlider
+autoToggle = UI.optToggle(settings, "Auto scale", true, function(v)
+    UI.auto = v
+    if v then
+        UI.setScale(UI.autoScale())
+        scaleSlider.set(math.floor(UI.scale * 100 + 0.5), true)
+    end
+end)
+scaleSlider = UI.optSlider(settings, "GUI scale", 35, 120, math.floor(UI.scale * 100 + 0.5), function(v)
+    UI.auto = false
+    autoToggle.set(false, true)
+    UI.setScale(v / 100)
+end, 5, function(v) return v .. "%" end)
+MR.loop(1, function()
+    if not UI.auto then return end
+    local want = UI.autoScale()
+    if math.abs(want - UI.scale) > 0.001 then
+        UI.setScale(want)
+        scaleSlider.set(math.floor(UI.scale * 100 + 0.5), true)
+    end
+end, "autoscale")
 UI.optToggle(settings, "Background blur", true, function(v)
     blurOn = v
     if shown then setBlur(v) end

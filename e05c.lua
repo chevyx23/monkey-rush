@@ -4,7 +4,6 @@ local Cfg = MR.Cfg
 local TS = S.TweenService
 
 Cfg.Cape = {Enabled = false, Color = 1, Length = 4}
-Cfg.ChinaHat = {Enabled = false, Color = 1}
 Cfg.Trail = {Enabled = false, Color = 11, Life = 8}
 Cfg.JumpFx = {Enabled = false, Color = 1}
 Cfg.Headless = {Enabled = false}
@@ -79,39 +78,6 @@ MR.bind(S.RunService.RenderStepped, function()
     local angle = 6 + math.clamp(fwd * 1.6, 0, 65) + math.clamp(-v.Y * 0.6, 0, 40) + sway
     m.C0 = CFrame.new(0, torso.Size.Y / 2 - 0.1, torso.Size.Z / 2 + 0.1) * CFrame.Angles(-math.rad(angle), 0, 0)
 end, "cape-swing")
-
-local hat = {}
-
-local function killHat()
-    if hat.folder then pcall(function() hat.folder:Destroy() end) end
-    hat = {}
-end
-
-MR.loop(0.25, function()
-    local c = Cfg.ChinaHat
-    local hum, char = MR.humanoid()
-    local head = char and char:FindFirstChild("Head")
-    if not c.Enabled or not head then
-        if hat.folder then killHat() end
-        return
-    end
-    if hat.folder and (not hat.folder.Parent or hat.head ~= head) then killHat() end
-    if not hat.folder then
-        local folder = MR.new("Folder", {Name = "MonkeyHat"}, char)
-        local parts = {}
-        for i = 1, 8 do
-            local t = (i - 1) / 7
-            local r = 1.9 * (1 - t) + 0.12
-            local y = head.Size.Y / 2 + 0.08 + (i - 1) * 0.15
-            local p = MR.new("Part", {Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.15, r * 2, r * 2), CanCollide = false, CanQuery = false, CanTouch = false, Massless = true, Material = Enum.Material.Neon, Transparency = 0.1, CFrame = head.CFrame * CFrame.new(0, y, 0) * CFrame.Angles(0, 0, math.pi / 2)}, folder)
-            MR.new("WeldConstraint", {Part0 = head, Part1 = p}, p)
-            parts[i] = p
-        end
-        hat = {folder = folder, head = head, parts = parts}
-    end
-    local col = MR.palette(c.Color)
-    for _, p in ipairs(hat.parts) do p.Color = col end
-end, "chinahat")
 
 local trail = {}
 
@@ -241,6 +207,7 @@ MR.loop(0.25, function()
 end, "headless")
 
 local SKINS = {
+    {"Purple", Color3.fromRGB(129, 0, 255), Enum.Material.Neon},
     {"Gold", Color3.fromRGB(255, 200, 40), Enum.Material.Metal},
     {"Ice", Color3.fromRGB(150, 220, 255), Enum.Material.Ice},
     {"Lava", Color3.fromRGB(255, 80, 0), Enum.Material.Neon},
@@ -412,7 +379,6 @@ end, "anim")
 
 table.insert(MR.Hooks, function()
     killCape()
-    killHat()
     killTrail()
     unhide()
     skinRestore()

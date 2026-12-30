@@ -32,10 +32,14 @@ C.accent = Color3.fromHSV(UI.hue, 1, 1)
 
 local function autoScale()
     local cam = workspace.CurrentCamera
-    local x = cam and cam.ViewportSize.X or 1920
-    if UI.touch then return 0.5 end
-    return math.max(x / 1920, 0.68)
+    local v = cam and cam.ViewportSize or Vector2.new(1920, 1080)
+    if UI.touch then
+        return math.clamp(math.floor(v.Y / 2340 * 20 + 0.5) / 20, 0.4, 0.8)
+    end
+    return math.max(v.X / 1920, 0.68)
 end
+UI.autoScale = autoScale
+UI.auto = true
 UI.scale = autoScale()
 
 function UI.onTheme(fn)
