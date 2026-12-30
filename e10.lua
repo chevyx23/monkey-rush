@@ -19,6 +19,9 @@ function UI.optToggle(mod, name, default, ocb)
     end
     UI.onTheme(function() holder.BackgroundColor3 = state and C.accent or (hovered and C.knobHover or C.knobOff) end)
     local api = {}
+    function api.get() return state end
+    mod.opts = mod.opts or {}
+    mod.opts[name] = api
     function api.set(v, silent)
         state = v and true or false
         show()
@@ -62,6 +65,9 @@ function UI.optSlider(mod, name, min, max, default, ocb, step, fmt)
         valueBtn.Text = text()
     end
     local api = {}
+    function api.get() return value end
+    mod.opts = mod.opts or {}
+    mod.opts[name] = api
     function api.set(v, silent)
         if v ~= v or v == math.huge or v == -math.huge then return end
         local nv = math.clamp(math.floor(v / step + 0.5) * step, min, max)

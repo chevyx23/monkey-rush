@@ -258,6 +258,7 @@ UI.optToggle(settings, "Background blur", true, function(v)
     blurOn = v
     if shown then setBlur(v) end
 end)
+UI.optButton(settings, "Reset saved settings", function() MR.Config.reset() end)
 UI.optToggle(settings, "Module notifications", true, function(v) UI.toggleNotifications = v end)
 UI.optToggle(settings, "Custom images", true, function(v) Img.setEnabled(v) end)
 UI.optToggle(settings, "Text GUI", true, function(v)

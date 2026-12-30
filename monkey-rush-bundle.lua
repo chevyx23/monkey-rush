@@ -2418,127 +2418,12 @@ return "e07b"
 ]=====]
 order[#order + 1] = 'e08'
 SRC['e08'] = [=====[local MR = ...
-local S, LP = MR.S, MR.LP
-local TS = S.TweenService
-
-MR.GuiReady = false
+local S = MR.S
 
 local blur = MR.new("BlurEffect", {Size = 0}, S.Lighting)
 MR.J:add(blur)
 MR.Blur = blur
-
-local gui = MR.new("ScreenGui", {Name = "MonkeyLoad", IgnoreGuiInset = true, ResetOnSpawn = false, DisplayOrder = 300, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, MR.guiParent())
-MR.J:add(gui)
-local bg = MR.new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(0, 0, 0), BorderSizePixel = 0}, gui)
-
-local function label(y, h, size, font, color)
-    return MR.new("TextLabel", {Size = UDim2.new(1, 0, 0, h), Position = UDim2.fromScale(0, y), BackgroundTransparency = 1, Text = "", TextColor3 = color, Font = font, TextSize = size, TextTransparency = 1}, bg)
-end
-
-local title = label(0.36, 36, 24, Enum.Font.GothamBold, Color3.fromRGB(255, 255, 255))
-local sub = label(0.44, 20, 13, Enum.Font.Gotham, Color3.fromRGB(180, 180, 180))
-local pct = label(0.57, 16, 11, Enum.Font.Gotham, Color3.fromRGB(200, 200, 200))
-pct.Text = "0%"
-local status = label(0.61, 16, 11, Enum.Font.Gotham, Color3.fromRGB(160, 160, 160))
-
-local barBg = MR.new("Frame", {Size = UDim2.fromOffset(200, 6), Position = UDim2.new(0.5, -100, 0.54, 0), BackgroundColor3 = Color3.fromRGB(25, 25, 25), BorderSizePixel = 0}, bg)
-MR.new("UICorner", {CornerRadius = UDim.new(1, 0)}, barBg)
-local bar = MR.new("Frame", {Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.fromRGB(129, 0, 255), BorderSizePixel = 0}, barBg)
-MR.new("UICorner", {CornerRadius = UDim.new(1, 0)}, bar)
-
-local skipBtn = MR.new("TextButton", {Size = UDim2.fromOffset(70, 22), Position = UDim2.new(0.5, -35, 0.70, 0), BackgroundColor3 = Color3.fromRGB(15, 15, 15), Text = "Skip", TextColor3 = Color3.fromRGB(255, 255, 255), Font = Enum.Font.Gotham, TextSize = 12, Visible = false, AutoButtonColor = false}, bg)
-MR.new("UICorner", {CornerRadius = UDim.new(0, 3)}, skipBtn)
-
-local skipped, finished = false, false
-
-local function fade(obj, to, t)
-    TS:Create(obj, TweenInfo.new(t), {TextTransparency = to}):Play()
-end
-
-local function finish()
-    if finished then return end
-    finished = true
-    MR.GuiReady = true
-    if gui.Parent then gui:Destroy() end
-end
-
-local function progress(p)
-    if skipped then return end
-    local c = math.clamp(p, 0, 1)
-    bar.Size = UDim2.fromScale(c, 1)
-    pct.Text = math.floor(c * 100) .. "%"
-    if c >= 0.23 and not skipBtn.Visible then skipBtn.Visible = true end
-end
-
-MR.bind(skipBtn.MouseButton1Click, function()
-    if skipped then return end
-    skipped = true
-    for _, o in ipairs({title, sub, status, pct}) do fade(o, 1, 0.2) end
-    TS:Create(barBg, TweenInfo.new(0.2), {BackgroundTransparency = 1}):Play()
-    TS:Create(bar, TweenInfo.new(0.2), {BackgroundTransparency = 1}):Play()
-    skipBtn.Visible = false
-    task.wait(0.25)
-    title.Text = "fuck you"
-    title.TextTransparency = 1
-    fade(title, 0, 0.35)
-    task.wait(0.8)
-    fade(title, 1, 0.25)
-    task.wait(0.3)
-    TS:Create(bg, TweenInfo.new(0.25), {BackgroundTransparency = 1}):Play()
-    task.wait(0.3)
-    finish()
-end, "skip")
-
-local function alive()
-    return MR.Alive and not skipped
-end
-
-task.spawn(function()
-    task.wait(0.1)
-    if not alive() then return end
-    title.Text = "welcome to monkey rush"
-    fade(title, 0, 0.4)
-    fade(pct, 0, 0.25)
-    task.wait(0.25)
-    sub.Text = "by chevyx23"
-    fade(sub, 0, 0.3)
-    task.wait(1.2)
-    if not alive() then return end
-    fade(title, 1, 0.25)
-    fade(sub, 1, 0.25)
-    task.wait(0.3)
-    if not alive() then return end
-    title.Text = "powered by opus 5.5"
-    fade(title, 0, 0.3)
-    task.wait(0.15)
-    status.Text = "loading modules..."
-    fade(status, 0, 0.2)
-    for i = 1, 40 do
-        if not alive() then return end
-        progress(i / 100)
-        task.wait(0.03)
-    end
-    status.Text = "vibecoding..."
-    for i = 41, 75 do
-        if not alive() then return end
-        progress(i / 100)
-        task.wait(0.015)
-    end
-    status.Text = "almost done"
-    for i = 76, 100 do
-        if not alive() then return end
-        progress(i / 100)
-        task.wait(0.012)
-    end
-    if not alive() then return end
-    fade(title, 1, 0.2)
-    fade(status, 1, 0.2)
-    fade(pct, 1, 0.2)
-    task.wait(0.25)
-    TS:Create(bg, TweenInfo.new(0.25), {BackgroundTransparency = 1}):Play()
-    task.wait(0.3)
-    if not skipped then finish() end
-end)
+MR.GuiReady = true
 
 return "e08"
 ]=====]
@@ -2665,7 +2550,7 @@ function UI.window(name, x, y)
         UI.rows[#UI.rows + 1] = {holder = holder, name = string.lower(label)}
         Win.mods[#Win.mods + 1] = {name = label, holder = holder}
 
-        local mod = {enabled = false, open = false, n = 0, body = children}
+        local mod = {enabled = false, open = false, n = 0, body = children, label = label, win = name}
         UI.mods[#UI.mods + 1] = mod
         local hovered, dotsHover = false, false
 
@@ -2753,6 +2638,9 @@ function UI.optToggle(mod, name, default, ocb)
     end
     UI.onTheme(function() holder.BackgroundColor3 = state and C.accent or (hovered and C.knobHover or C.knobOff) end)
     local api = {}
+    function api.get() return state end
+    mod.opts = mod.opts or {}
+    mod.opts[name] = api
     function api.set(v, silent)
         state = v and true or false
         show()
@@ -2796,6 +2684,9 @@ function UI.optSlider(mod, name, min, max, default, ocb, step, fmt)
         valueBtn.Text = text()
     end
     local api = {}
+    function api.get() return value end
+    mod.opts = mod.opts or {}
+    mod.opts[name] = api
     function api.set(v, silent)
         if v ~= v or v == math.huge or v == -math.huge then return end
         local nv = math.clamp(math.floor(v / step + 0.5) * step, min, max)
@@ -3219,6 +3110,7 @@ UI.optToggle(settings, "Background blur", true, function(v)
     blurOn = v
     if shown then setBlur(v) end
 end)
+UI.optButton(settings, "Reset saved settings", function() MR.Config.reset() end)
 UI.optToggle(settings, "Module notifications", true, function(v) UI.toggleNotifications = v end)
 UI.optToggle(settings, "Custom images", true, function(v) Img.setEnabled(v) end)
 UI.optToggle(settings, "Text GUI", true, function(v)
@@ -3289,6 +3181,129 @@ table.insert(MR.Hooks, function()
 end)
 
 return "e12"
+]=====]
+order[#order + 1] = 'e13'
+SRC['e13'] = [=====[local MR = ...
+local S = MR.S
+local UI = MR.UI
+local TS = S.TweenService
+local HS = game:GetService("HttpService")
+
+local FILE = "MonkeyRush/config.json"
+local SKIP = {["Learn payload"] = true}
+local Cf = {}
+MR.Config = Cf
+
+local function usable()
+    return type(writefile) == "function" and type(readfile) == "function" and type(isfile) == "function"
+end
+
+function UI.clamp()
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    local vp = cam.ViewportSize / UI.scale
+    for _, w in pairs(UI.windows) do
+        local f = w.frame
+        local x = math.clamp(f.Position.X.Offset, 0, math.max(vp.X - f.Size.X.Offset, 0))
+        local y = math.clamp(f.Position.Y.Offset, 0, math.max(vp.Y - 40, 0))
+        f.Position = UDim2.fromOffset(x, y)
+    end
+end
+table.insert(UI.scaleHooks, UI.clamp)
+
+local function snapshot()
+    local out = {opts = {}, pos = {}}
+    for _, mod in ipairs(UI.mods) do
+        if mod.label and mod.opts then
+            local t = {}
+            for name, api in pairs(mod.opts) do
+                if not SKIP[name] and api.get then t[name] = api.get() end
+            end
+            out.opts[mod.win .. "/" .. mod.label] = t
+        end
+    end
+    for name, w in pairs(UI.windows) do
+        local p = w.frame.Position
+        out.pos[name] = {p.X.Offset, p.Y.Offset}
+    end
+    return out
+end
+
+function Cf.load()
+    if not usable() then return end
+    local okE, has = pcall(isfile, FILE)
+    if not okE or not has then return end
+    local okR, body = pcall(readfile, FILE)
+    if not okR or type(body) ~= "string" then return end
+    local okD, data = pcall(function() return HS:JSONDecode(body) end)
+    if not okD or type(data) ~= "table" then return end
+    for _, mod in ipairs(UI.mods) do
+        local t = type(data.opts) == "table" and data.opts[mod.win .. "/" .. mod.label]
+        if type(t) == "table" and mod.opts then
+            for name, v in pairs(t) do
+                local api = mod.opts[name]
+                if api and not SKIP[name] and (type(v) == "number" or type(v) == "boolean") then
+                    local ok, err = pcall(api.set, v)
+                    if not ok then MR.log("config", err) end
+                end
+            end
+        end
+    end
+    if type(data.pos) == "table" then
+        for name, p in pairs(data.pos) do
+            local w = UI.windows[name]
+            if w and type(p) == "table" and type(p[1]) == "number" and type(p[2]) == "number" then
+                w.frame.Position = UDim2.fromOffset(p[1], p[2])
+            end
+        end
+    end
+end
+
+local last
+
+function Cf.reset()
+    if usable() and type(delfile) == "function" then
+        pcall(delfile, FILE)
+    end
+    last = nil
+    Cf.paused = true
+    MR.Notify("Settings", "saved settings cleared, re-run the script", "info")
+end
+
+Cf.load()
+UI.clamp()
+
+local okS, text = pcall(function() return HS:JSONEncode(snapshot()) end)
+last = okS and text or nil
+
+MR.loop(2, function()
+    if not usable() or MR.Config.paused then return end
+    local ok, enc = pcall(function() return HS:JSONEncode(snapshot()) end)
+    if not ok or enc == last then return end
+    last = enc
+    if type(makefolder) == "function" and type(isfolder) == "function" then
+        local okF, has = pcall(isfolder, "MonkeyRush")
+        if okF and not has then pcall(makefolder, "MonkeyRush") end
+    end
+    pcall(writefile, FILE, enc)
+end, "config-save")
+
+local order = {"Combat", "Visuals", "Movement", "World", "Cosmetics", "Music", "Misc"}
+for i, name in ipairs(order) do
+    local w = UI.windows[name]
+    if w then
+        local f = w.frame
+        local target = f.Position
+        f.Position = target + UDim2.fromOffset(0, -26)
+        task.delay((i - 1) * 0.04, function()
+            if f.Parent then
+                TS:Create(f, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = target}):Play()
+            end
+        end)
+    end
+end
+
+return "e13"
 ]=====]
 local compiled = {}
 for _, name in ipairs(order) do

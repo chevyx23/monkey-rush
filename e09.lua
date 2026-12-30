@@ -120,7 +120,7 @@ function UI.window(name, x, y)
         UI.rows[#UI.rows + 1] = {holder = holder, name = string.lower(label)}
         Win.mods[#Win.mods + 1] = {name = label, holder = holder}
 
-        local mod = {enabled = false, open = false, n = 0, body = children}
+        local mod = {enabled = false, open = false, n = 0, body = children, label = label, win = name}
         UI.mods[#UI.mods + 1] = mod
         local hovered, dotsHover = false, false
 
