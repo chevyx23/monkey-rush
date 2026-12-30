@@ -386,6 +386,39 @@ local function diff(ours, real, path, out, depth)
 end
 A.diff = diff
 
+A.Hurt = {}
+
+local function watchHealth(hum)
+    local last = hum.Health
+    MR.bind(hum.HealthChanged, function(h)
+        if h < last then
+            local char = LP.Character
+            local root = char and MR.rootOf(char)
+            local near = {}
+            if root then
+                for _, m in ipairs(MR.Targets.list()) do
+                    local part = MR.Targets.root(m)
+                    if part then
+                        local d = (part.Position - root.Position).Magnitude
+                        if d < 30 then near[#near + 1] = m.Name .. " " .. string.format("%.1f", d) end
+                    end
+                end
+            end
+            A.Hurt[#A.Hurt + 1] = string.format("%.2f hp %.0f -> %.0f near: %s", os.clock(), last, h, #near > 0 and table.concat(near, ", ") or "nothing within 30 studs")
+            if #A.Hurt > 30 then table.remove(A.Hurt, 1) end
+        end
+        last = h
+    end, "hurt")
+end
+
+local function trackCharacter(char)
+    local hum = char:WaitForChild("Humanoid", 10)
+    if hum then watchHealth(hum) end
+end
+
+if LP.Character then task.spawn(trackCharacter, LP.Character) end
+MR.bind(LP.CharacterAdded, function(c) task.spawn(trackCharacter, c) end, "hurt")
+
 local function shotLike(args)
     for i = 1, args.n do
         local a = args[i]
@@ -524,6 +557,21 @@ function A.report()
     for _, c in ipairs(A.Calls) do
         out[#out + 1] = c.method .. " " .. c.path .. " tool=" .. c.tool .. " shot=" .. tostring(c.shot) .. " " .. c.args
     end
+    out[#out + 1] = ""
+    out[#out + 1] = "== times your health dropped (latest last) =="
+    if #A.Hurt == 0 then out[#out + 1] = "none recorded" end
+    for _, h in ipairs(A.Hurt) do out[#out + 1] = h end
+    out[#out + 1] = ""
+    out[#out + 1] = "== remotes in ReplicatedStorage =="
+    local rc = 0
+    for _, c in ipairs(MR.S.ReplicatedStorage:GetDescendants()) do
+        if c:IsA("RemoteEvent") or c:IsA("RemoteFunction") then
+            rc = rc + 1
+            if rc > 120 then break end
+            out[#out + 1] = c.ClassName .. " " .. pathOf(c)
+        end
+    end
+    if rc == 0 then out[#out + 1] = "none found" end
     out[#out + 1] = ""
     out[#out + 1] = "== swallowed script errors =="
     local n = 0
