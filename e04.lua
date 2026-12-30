@@ -26,8 +26,6 @@ local function nextSlot(tool)
     return n
 end
 
-A.Stats = {shots = 0, damage = 0, since = os.clock(), stop = nil}
-
 local function origin(tool, fallback)
     local handle = tool:FindFirstChild("Handle")
     if not handle then return fallback end
@@ -166,36 +164,56 @@ function A.fireMelee(tool, model, hum, part)
     end
 end
 
-function A.pick(tool, gun, o, count)
-    local limit = Cfg.Range > 0 and Cfg.Range or math.huge
-    if gun and Cfg.WeaponRange then
+local function flat(a, b)
+    local dx, dz = a.X - b.X, a.Z - b.Z
+    return math.sqrt(dx * dx + dz * dz)
+end
+
+function A.cands(tool, gun, o, range, weaponRange, headshot)
+    local limit = range > 0 and range or math.huge
+    if gun and weaponRange then
         local r = tool:GetAttribute("Range")
         if type(r) == "number" and r > 0 then limit = math.min(limit, r) end
     end
     local cands = {}
     for _, model in ipairs(MR.Targets.list()) do
         local hum = MR.Targets.humanoid(model)
-        local part = MR.Targets.aim(model, Cfg.Headshot)
+        local part = MR.Targets.aim(model, headshot)
         if hum and part and hum.Health > 0 then
-            local d = (part.Position - o).Magnitude
+            local d = flat(part.Position, o)
             if d <= limit then cands[#cands + 1] = {model = model, hum = hum, part = part, d = d} end
         end
     end
     table.sort(cands, function(a, b) return a.d < b.d end)
-    local out = {}
-    local needLos = gun and Cfg.LOS
-    local tests = 0
-    for _, c in ipairs(cands) do
-        if #out >= count then break end
-        if needLos then
+    return cands
+end
+
+local lastShot = setmetatable({}, {__mode = "k"})
+
+function A.pick(tool, gun, o)
+    local cands = A.cands(tool, gun, o, Cfg.Range, Cfg.WeaponRange, Cfg.Headshot)
+    if gun and Cfg.LOS then
+        local pool, tests = {}, 0
+        for _, c in ipairs(cands) do
             tests = tests + 1
             if tests > 12 then break end
-            if MR.Rays.clear(o, c.part.Position) then out[#out + 1] = c end
-        else
-            out[#out + 1] = c
+            if MR.Rays.clear(o, c.part.Position) then pool[#pool + 1] = c end
+        end
+        cands = pool
+    end
+    if #cands == 0 then return nil end
+    local best = cands[1]
+    if Cfg.Spread then
+        local bt = math.huge
+        for _, c in ipairs(cands) do
+            local t = lastShot[c.model] or 0
+            if t < bt then
+                best, bt = c, t
+            end
         end
     end
-    return out
+    lastShot[best.model] = os.clock()
+    return best
 end
 
 local fireCount, lastCheck, curRate = 0, os.clock(), Cfg.Rate
@@ -228,41 +246,102 @@ end, function()
     local gun = isGun(tool)
     local root = MR.rootOf(char)
     local o = gun and origin(tool, root and root.Position or Vector3.zero) or (root and root.Position or Vector3.zero)
-    local list = A.pick(tool, gun, o, math.max(1, math.floor(Cfg.Targets)))
-    for _, t in ipairs(list) do
-        if gun then
-            A.fireGun(tool, t.hum, t.part.Position)
-        else
-            A.fireMelee(tool, t.model, t.hum, t.part)
-        end
+    local t = A.pick(tool, gun, o)
+    if not t then return end
+    if gun then
+        A.fireGun(tool, t.hum, t.part.Position)
+    else
+        A.fireMelee(tool, t.model, t.hum, t.part)
     end
-    fireCount = fireCount + #list
-    A.Stats.shots = A.Stats.shots + #list
+    fireCount = fireCount + 1
 end, "aura")
 
-local seenHp = setmetatable({}, {__mode = "k"})
-local statsWasOn = false
+local SC = MR.Cfg.Silent
 
-MR.loop(0.2, function()
-    local st = A.Stats
-    if Cfg.Enabled and not statsWasOn then
-        st.shots, st.damage, st.since, st.stop = 0, 0, os.clock(), nil
-        statsWasOn = true
-    elseif not Cfg.Enabled and statsWasOn then
-        st.stop = os.clock()
-        statsWasOn = false
+local function redirect(remote, ...)
+    local tgt = A.SilentTarget
+    if not tgt or remote ~= A.SilentRemote then return end
+    local a = ...
+    if type(a) ~= "table" or a.RealTool ~= A.SilentTool then return end
+    local ht, lps = a.HumanoidTables, a.LaserProperties
+    if type(ht) ~= "table" or type(lps) ~= "table" then return end
+    local hum, part = tgt.hum, tgt.part
+    if hum.Health <= 0 or not part.Parent then return end
+    local entry = ht[1]
+    if type(entry) ~= "table" then
+        entry = {}
+        ht[1] = entry
     end
-    if not Cfg.Enabled then return end
-    for _, model in ipairs(MR.Targets.list()) do
-        local hum = MR.Targets.humanoid(model)
-        if hum then
-            local hp = hum.Health
-            local prev = seenHp[hum]
-            if prev and hp < prev then st.damage = st.damage + (prev - hp) end
-            seenHp[hum] = hp
+    entry.THumanoid = hum
+    entry.HeadHits = SC.Headshot and 1 or 0
+    entry.BodyHits = SC.Headshot and 0 or 1
+    local pos = part.Position
+    for _, lp in ipairs(lps) do
+        if type(lp) == "table" and typeof(lp[4]) == "CFrame" then
+            local o = lp[4].Position
+            local dir = aimDir(o, pos)
+            lp[3] = dir
+            lp[4] = CFrame.new(o, o + dir)
+            lp[5] = pos
         end
     end
-end, "aura-stats")
+end
+
+function A.setSilent(on)
+    if on then
+        if not A.install() then return false end
+        A.SilentFn = redirect
+    else
+        A.SilentFn = nil
+        A.SilentTarget = nil
+    end
+    return true
+end
+
+local held
+
+local function release()
+    local t = held
+    held = nil
+    if t then pcall(function() t:Deactivate() end) end
+end
+
+MR.loop(0.05, function()
+    if not SC.Enabled then
+        A.SilentTarget = nil
+        if held then release() end
+        return
+    end
+    local hum, char = MR.humanoid()
+    local tool = char and char:FindFirstChildOfClass("Tool")
+    if not tool or not isGun(tool) then
+        A.SilentTarget = nil
+        A.SilentTool = nil
+        if held then release() end
+        return
+    end
+    local root = MR.rootOf(char)
+    local o = origin(tool, root and root.Position or Vector3.zero)
+    local t = A.cands(tool, true, o, SC.Range, true, SC.Headshot)[1]
+    A.SilentRemote = weaponEvent()
+    A.SilentTool = tool
+    A.SilentTarget = t
+    if SC.AutoShoot and t then
+        if held ~= tool then
+            release()
+            held = tool
+            pcall(function() tool:Activate() end)
+        end
+    elseif held then
+        release()
+    end
+end, "silent-aim")
+
+table.insert(MR.Hooks, function()
+    A.SilentFn = nil
+    A.SilentTarget = nil
+    release()
+end)
 
 A.onCapture = function(tool, tpl)
     local a1 = tpl.args[1]
@@ -293,22 +372,6 @@ function A.setLearn(on)
         A.Capturing = false
     end
     return true
-end
-
-function A.dump()
-    local text = A.report()
-    local where = {}
-    if MR.Caps.clipboard then
-        if pcall(setclipboard, text) then where[#where + 1] = "clipboard" end
-    end
-    if MR.Caps.writefile then
-        if pcall(writefile, "MonkeyRush_diag.txt", text) then where[#where + 1] = "MonkeyRush_diag.txt" end
-    end
-    if #where == 0 then
-        print(text)
-        where[1] = "console"
-    end
-    return table.concat(where, " + ")
 end
 
 table.insert(MR.Hooks, function() A.Capturing = false end)

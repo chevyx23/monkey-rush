@@ -75,7 +75,7 @@ MR.bind(S.RunService.RenderStepped, function()
                     end
                     local sp = cam:WorldToViewportPoint(part.Position)
                     if sp.Z > 0 then
-                        setLine(f, Vector2.new(vp.X / 2, vp.Y), Vector2.new(sp.X, sp.Y))
+                        setLine(f, Vector2.new(vp.X / 2, vp.Y / 2), Vector2.new(sp.X, sp.Y))
                     else
                         f.Visible = false
                     end

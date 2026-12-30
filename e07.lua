@@ -33,7 +33,7 @@ C.accent = Color3.fromHSV(UI.hue, 1, 1)
 local function autoScale()
     local cam = workspace.CurrentCamera
     local x = cam and cam.ViewportSize.X or 1920
-    if UI.touch then return 0.7 end
+    if UI.touch then return 0.55 end
     return math.max(x / 1920, 0.68)
 end
 UI.scale = autoScale()

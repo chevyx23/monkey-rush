@@ -65,39 +65,6 @@ local function diff(ours, real, path, out, depth)
 end
 A.diff = diff
 
-A.Hurt = {}
-
-local function watchHealth(hum)
-    local last = hum.Health
-    MR.bind(hum.HealthChanged, function(h)
-        if h < last then
-            local char = LP.Character
-            local root = char and MR.rootOf(char)
-            local near = {}
-            if root then
-                for _, m in ipairs(MR.Targets.list()) do
-                    local part = MR.Targets.root(m)
-                    if part then
-                        local d = (part.Position - root.Position).Magnitude
-                        if d < 30 then near[#near + 1] = m.Name .. " " .. string.format("%.1f", d) end
-                    end
-                end
-            end
-            A.Hurt[#A.Hurt + 1] = string.format("%.2f hp %.0f -> %.0f near: %s", os.clock(), last, h, #near > 0 and table.concat(near, ", ") or "nothing within 30 studs")
-            if #A.Hurt > 30 then table.remove(A.Hurt, 1) end
-        end
-        last = h
-    end, "hurt")
-end
-
-local function trackCharacter(char)
-    local hum = char:WaitForChild("Humanoid", 10)
-    if hum then watchHealth(hum) end
-end
-
-if LP.Character then task.spawn(trackCharacter, LP.Character) end
-MR.bind(LP.CharacterAdded, function(c) task.spawn(trackCharacter, c) end, "hurt")
-
 local function shotLike(args)
     for i = 1, args.n do
         local a = args[i]
@@ -158,14 +125,23 @@ function A.install()
     if hooked then return true end
     if not MR.Caps.hookmeta then return false end
     local function handler(self, ...)
-        if A.Capturing and MR.Alive and not busy then
-            local m = getnamecallmethod()
-            if (m == "FireServer" or m == "InvokeServer") and typeof(self) == "Instance" and not checkcaller() then
-                busy = true
-                local ok, err = pcall(record, self, m, ...)
-                busy = false
-                if not ok then MR.log("capture", err) end
-                if MR.Caps.setnc then pcall(setnamecallmethod, m) end
+        if MR.Alive and not busy then
+            local silent = A.SilentFn
+            if A.Capturing or silent then
+                local m = getnamecallmethod()
+                if (m == "FireServer" or m == "InvokeServer") and typeof(self) == "Instance" and not checkcaller() then
+                    busy = true
+                    if A.Capturing then
+                        local ok, err = pcall(record, self, m, ...)
+                        if not ok then MR.log("capture", err) end
+                    end
+                    if silent then
+                        local ok, err = pcall(silent, self, ...)
+                        if not ok then MR.log("silent", err) end
+                    end
+                    busy = false
+                    if MR.Caps.setnc then pcall(setnamecallmethod, m) end
+                end
             end
         end
         return old(self, ...)
@@ -175,92 +151,6 @@ function A.install()
     end)
     hooked = ok and old ~= nil
     return hooked
-end
-
-function A.report()
-    local out = {"MonkeyRush " .. MR.Version .. " diagnostics", "time " .. os.date("%Y-%m-%d %H:%M:%S"), "placeId " .. tostring(game.PlaceId), ""}
-    out[#out + 1] = "== equipped tool =="
-    local ch = LP.Character
-    local eq = ch and ch:FindFirstChildOfClass("Tool")
-    if eq then
-        out[#out + 1] = eq.Name .. " isGun=" .. tostring(A.isGun and A.isGun(eq))
-        for _, c in ipairs(eq:GetChildren()) do
-            out[#out + 1] = "  " .. c.ClassName .. " " .. c.Name
-        end
-    else
-        out[#out + 1] = "none equipped"
-    end
-    out[#out + 1] = ""
-    out[#out + 1] = "== captured shot templates =="
-    local any = false
-    for toolName, list in pairs(A.Templates) do
-        for _, t in ipairs(list) do
-            any = true
-            out[#out + 1] = toolName .. " via " .. t.method .. " " .. t.path
-            out[#out + 1] = "  args: " .. serialize(t.args, 0)
-            out[#out + 1] = "  originOffset(handle space): " .. tostring(t.originOffset)
-        end
-    end
-    if not any then out[#out + 1] = "none captured" end
-    out[#out + 1] = ""
-    out[#out + 1] = "== payload shape diff (ours vs real) =="
-    if #A.Diffs == 0 then out[#out + 1] = "none recorded" end
-    for _, d in ipairs(A.Diffs) do out[#out + 1] = d end
-    out[#out + 1] = ""
-    out[#out + 1] = "== real gun fire rate (from calls seen while learning) =="
-    local n, first, last = 0, nil, nil
-    for _, c in ipairs(A.Calls) do
-        if c.shot then
-            n = n + 1
-            first = first or c.t
-            last = c.t
-        end
-    end
-    if n > 1 and last > first then
-        out[#out + 1] = string.format("%d shots in %.2f s = %.1f shots/s", n, last - first, (n - 1) / (last - first))
-    else
-        out[#out + 1] = "not enough shots captured"
-    end
-    out[#out + 1] = ""
-    out[#out + 1] = "== aura stats (since Aura was last turned on) =="
-    local st = A.Stats
-    if st and st.shots > 0 then
-        local dt = math.max((st.stop or os.clock()) - st.since, 0.001)
-        out[#out + 1] = string.format("shots sent %d in %.1f s = %.1f/s, targets per tick %s, fire rate %s", st.shots, dt, st.shots / dt, tostring(MR.Cfg.Aura.Targets), tostring(MR.Cfg.Aura.Rate))
-        out[#out + 1] = string.format("damage seen on targets %.0f = %.1f/s (approximate)", st.damage, st.damage / dt)
-    else
-        out[#out + 1] = "no aura shots recorded"
-    end
-    out[#out + 1] = ""
-    out[#out + 1] = "== remote calls seen while learning (latest last) =="
-    for _, c in ipairs(A.Calls) do
-        out[#out + 1] = c.method .. " " .. c.path .. " tool=" .. c.tool .. " shot=" .. tostring(c.shot) .. " " .. c.args
-    end
-    out[#out + 1] = ""
-    out[#out + 1] = "== times your health dropped (latest last) =="
-    if #A.Hurt == 0 then out[#out + 1] = "none recorded" end
-    for _, h in ipairs(A.Hurt) do out[#out + 1] = h end
-    out[#out + 1] = ""
-    out[#out + 1] = "== remotes in ReplicatedStorage =="
-    local rc = 0
-    for _, c in ipairs(MR.S.ReplicatedStorage:GetDescendants()) do
-        if c:IsA("RemoteEvent") or c:IsA("RemoteFunction") then
-            rc = rc + 1
-            if rc > 120 then break end
-            out[#out + 1] = c.ClassName .. " " .. pathOf(c)
-        end
-    end
-    if rc == 0 then out[#out + 1] = "none found" end
-    out[#out + 1] = ""
-    out[#out + 1] = "== swallowed script errors =="
-    local n = 0
-    for k, e in pairs(MR.Errors) do
-        n = n + 1
-        if n > 40 then break end
-        out[#out + 1] = e.n .. "x " .. k
-    end
-    if n == 0 then out[#out + 1] = "none" end
-    return table.concat(out, "\n")
 end
 
 return "e03"

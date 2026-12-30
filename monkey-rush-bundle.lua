@@ -28,7 +28,8 @@ MR.Caps = {
 }
 MR.Cfg = {
     Debug = false,
-    Aura = {Enabled = false, Rate = 0.04, MinRate = 0.02, MaxRate = 0.12, AutoRate = true, Targets = 1, Headshot = true, Range = 0, WeaponRange = true, LOS = true, UseTemplate = true, Learn = false},
+    Aura = {Enabled = false, Rate = 0.04, MinRate = 0.02, MaxRate = 0.12, AutoRate = true, Headshot = true, Range = 0, WeaponRange = true, LOS = false, Spread = true, UseTemplate = true, Learn = false},
+    Silent = {Enabled = false, AutoShoot = true, Headshot = true, Range = 0},
     Visual = {ESP = false, Tracers = false, NameTags = false},
     Speed = {Enabled = false, Value = 50, Range = 3},
     Fly = {Enabled = false, Speed = 50},
@@ -314,39 +315,6 @@ local function diff(ours, real, path, out, depth)
 end
 A.diff = diff
 
-A.Hurt = {}
-
-local function watchHealth(hum)
-    local last = hum.Health
-    MR.bind(hum.HealthChanged, function(h)
-        if h < last then
-            local char = LP.Character
-            local root = char and MR.rootOf(char)
-            local near = {}
-            if root then
-                for _, m in ipairs(MR.Targets.list()) do
-                    local part = MR.Targets.root(m)
-                    if part then
-                        local d = (part.Position - root.Position).Magnitude
-                        if d < 30 then near[#near + 1] = m.Name .. " " .. string.format("%.1f", d) end
-                    end
-                end
-            end
-            A.Hurt[#A.Hurt + 1] = string.format("%.2f hp %.0f -> %.0f near: %s", os.clock(), last, h, #near > 0 and table.concat(near, ", ") or "nothing within 30 studs")
-            if #A.Hurt > 30 then table.remove(A.Hurt, 1) end
-        end
-        last = h
-    end, "hurt")
-end
-
-local function trackCharacter(char)
-    local hum = char:WaitForChild("Humanoid", 10)
-    if hum then watchHealth(hum) end
-end
-
-if LP.Character then task.spawn(trackCharacter, LP.Character) end
-MR.bind(LP.CharacterAdded, function(c) task.spawn(trackCharacter, c) end, "hurt")
-
 local function shotLike(args)
     for i = 1, args.n do
         local a = args[i]
@@ -407,14 +375,23 @@ function A.install()
     if hooked then return true end
     if not MR.Caps.hookmeta then return false end
     local function handler(self, ...)
-        if A.Capturing and MR.Alive and not busy then
-            local m = getnamecallmethod()
-            if (m == "FireServer" or m == "InvokeServer") and typeof(self) == "Instance" and not checkcaller() then
-                busy = true
-                local ok, err = pcall(record, self, m, ...)
-                busy = false
-                if not ok then MR.log("capture", err) end
-                if MR.Caps.setnc then pcall(setnamecallmethod, m) end
+        if MR.Alive and not busy then
+            local silent = A.SilentFn
+            if A.Capturing or silent then
+                local m = getnamecallmethod()
+                if (m == "FireServer" or m == "InvokeServer") and typeof(self) == "Instance" and not checkcaller() then
+                    busy = true
+                    if A.Capturing then
+                        local ok, err = pcall(record, self, m, ...)
+                        if not ok then MR.log("capture", err) end
+                    end
+                    if silent then
+                        local ok, err = pcall(silent, self, ...)
+                        if not ok then MR.log("silent", err) end
+                    end
+                    busy = false
+                    if MR.Caps.setnc then pcall(setnamecallmethod, m) end
+                end
             end
         end
         return old(self, ...)
@@ -424,92 +401,6 @@ function A.install()
     end)
     hooked = ok and old ~= nil
     return hooked
-end
-
-function A.report()
-    local out = {"MonkeyRush " .. MR.Version .. " diagnostics", "time " .. os.date("%Y-%m-%d %H:%M:%S"), "placeId " .. tostring(game.PlaceId), ""}
-    out[#out + 1] = "== equipped tool =="
-    local ch = LP.Character
-    local eq = ch and ch:FindFirstChildOfClass("Tool")
-    if eq then
-        out[#out + 1] = eq.Name .. " isGun=" .. tostring(A.isGun and A.isGun(eq))
-        for _, c in ipairs(eq:GetChildren()) do
-            out[#out + 1] = "  " .. c.ClassName .. " " .. c.Name
-        end
-    else
-        out[#out + 1] = "none equipped"
-    end
-    out[#out + 1] = ""
-    out[#out + 1] = "== captured shot templates =="
-    local any = false
-    for toolName, list in pairs(A.Templates) do
-        for _, t in ipairs(list) do
-            any = true
-            out[#out + 1] = toolName .. " via " .. t.method .. " " .. t.path
-            out[#out + 1] = "  args: " .. serialize(t.args, 0)
-            out[#out + 1] = "  originOffset(handle space): " .. tostring(t.originOffset)
-        end
-    end
-    if not any then out[#out + 1] = "none captured" end
-    out[#out + 1] = ""
-    out[#out + 1] = "== payload shape diff (ours vs real) =="
-    if #A.Diffs == 0 then out[#out + 1] = "none recorded" end
-    for _, d in ipairs(A.Diffs) do out[#out + 1] = d end
-    out[#out + 1] = ""
-    out[#out + 1] = "== real gun fire rate (from calls seen while learning) =="
-    local n, first, last = 0, nil, nil
-    for _, c in ipairs(A.Calls) do
-        if c.shot then
-            n = n + 1
-            first = first or c.t
-            last = c.t
-        end
-    end
-    if n > 1 and last > first then
-        out[#out + 1] = string.format("%d shots in %.2f s = %.1f shots/s", n, last - first, (n - 1) / (last - first))
-    else
-        out[#out + 1] = "not enough shots captured"
-    end
-    out[#out + 1] = ""
-    out[#out + 1] = "== aura stats (since Aura was last turned on) =="
-    local st = A.Stats
-    if st and st.shots > 0 then
-        local dt = math.max((st.stop or os.clock()) - st.since, 0.001)
-        out[#out + 1] = string.format("shots sent %d in %.1f s = %.1f/s, targets per tick %s, fire rate %s", st.shots, dt, st.shots / dt, tostring(MR.Cfg.Aura.Targets), tostring(MR.Cfg.Aura.Rate))
-        out[#out + 1] = string.format("damage seen on targets %.0f = %.1f/s (approximate)", st.damage, st.damage / dt)
-    else
-        out[#out + 1] = "no aura shots recorded"
-    end
-    out[#out + 1] = ""
-    out[#out + 1] = "== remote calls seen while learning (latest last) =="
-    for _, c in ipairs(A.Calls) do
-        out[#out + 1] = c.method .. " " .. c.path .. " tool=" .. c.tool .. " shot=" .. tostring(c.shot) .. " " .. c.args
-    end
-    out[#out + 1] = ""
-    out[#out + 1] = "== times your health dropped (latest last) =="
-    if #A.Hurt == 0 then out[#out + 1] = "none recorded" end
-    for _, h in ipairs(A.Hurt) do out[#out + 1] = h end
-    out[#out + 1] = ""
-    out[#out + 1] = "== remotes in ReplicatedStorage =="
-    local rc = 0
-    for _, c in ipairs(MR.S.ReplicatedStorage:GetDescendants()) do
-        if c:IsA("RemoteEvent") or c:IsA("RemoteFunction") then
-            rc = rc + 1
-            if rc > 120 then break end
-            out[#out + 1] = c.ClassName .. " " .. pathOf(c)
-        end
-    end
-    if rc == 0 then out[#out + 1] = "none found" end
-    out[#out + 1] = ""
-    out[#out + 1] = "== swallowed script errors =="
-    local n = 0
-    for k, e in pairs(MR.Errors) do
-        n = n + 1
-        if n > 40 then break end
-        out[#out + 1] = e.n .. "x " .. k
-    end
-    if n == 0 then out[#out + 1] = "none" end
-    return table.concat(out, "\n")
 end
 
 return "e03"
@@ -542,8 +433,6 @@ local function nextSlot(tool)
     slotFlip[tool] = n
     return n
 end
-
-A.Stats = {shots = 0, damage = 0, since = os.clock(), stop = nil}
 
 local function origin(tool, fallback)
     local handle = tool:FindFirstChild("Handle")
@@ -683,36 +572,56 @@ function A.fireMelee(tool, model, hum, part)
     end
 end
 
-function A.pick(tool, gun, o, count)
-    local limit = Cfg.Range > 0 and Cfg.Range or math.huge
-    if gun and Cfg.WeaponRange then
+local function flat(a, b)
+    local dx, dz = a.X - b.X, a.Z - b.Z
+    return math.sqrt(dx * dx + dz * dz)
+end
+
+function A.cands(tool, gun, o, range, weaponRange, headshot)
+    local limit = range > 0 and range or math.huge
+    if gun and weaponRange then
         local r = tool:GetAttribute("Range")
         if type(r) == "number" and r > 0 then limit = math.min(limit, r) end
     end
     local cands = {}
     for _, model in ipairs(MR.Targets.list()) do
         local hum = MR.Targets.humanoid(model)
-        local part = MR.Targets.aim(model, Cfg.Headshot)
+        local part = MR.Targets.aim(model, headshot)
         if hum and part and hum.Health > 0 then
-            local d = (part.Position - o).Magnitude
+            local d = flat(part.Position, o)
             if d <= limit then cands[#cands + 1] = {model = model, hum = hum, part = part, d = d} end
         end
     end
     table.sort(cands, function(a, b) return a.d < b.d end)
-    local out = {}
-    local needLos = gun and Cfg.LOS
-    local tests = 0
-    for _, c in ipairs(cands) do
-        if #out >= count then break end
-        if needLos then
+    return cands
+end
+
+local lastShot = setmetatable({}, {__mode = "k"})
+
+function A.pick(tool, gun, o)
+    local cands = A.cands(tool, gun, o, Cfg.Range, Cfg.WeaponRange, Cfg.Headshot)
+    if gun and Cfg.LOS then
+        local pool, tests = {}, 0
+        for _, c in ipairs(cands) do
             tests = tests + 1
             if tests > 12 then break end
-            if MR.Rays.clear(o, c.part.Position) then out[#out + 1] = c end
-        else
-            out[#out + 1] = c
+            if MR.Rays.clear(o, c.part.Position) then pool[#pool + 1] = c end
+        end
+        cands = pool
+    end
+    if #cands == 0 then return nil end
+    local best = cands[1]
+    if Cfg.Spread then
+        local bt = math.huge
+        for _, c in ipairs(cands) do
+            local t = lastShot[c.model] or 0
+            if t < bt then
+                best, bt = c, t
+            end
         end
     end
-    return out
+    lastShot[best.model] = os.clock()
+    return best
 end
 
 local fireCount, lastCheck, curRate = 0, os.clock(), Cfg.Rate
@@ -745,41 +654,102 @@ end, function()
     local gun = isGun(tool)
     local root = MR.rootOf(char)
     local o = gun and origin(tool, root and root.Position or Vector3.zero) or (root and root.Position or Vector3.zero)
-    local list = A.pick(tool, gun, o, math.max(1, math.floor(Cfg.Targets)))
-    for _, t in ipairs(list) do
-        if gun then
-            A.fireGun(tool, t.hum, t.part.Position)
-        else
-            A.fireMelee(tool, t.model, t.hum, t.part)
-        end
+    local t = A.pick(tool, gun, o)
+    if not t then return end
+    if gun then
+        A.fireGun(tool, t.hum, t.part.Position)
+    else
+        A.fireMelee(tool, t.model, t.hum, t.part)
     end
-    fireCount = fireCount + #list
-    A.Stats.shots = A.Stats.shots + #list
+    fireCount = fireCount + 1
 end, "aura")
 
-local seenHp = setmetatable({}, {__mode = "k"})
-local statsWasOn = false
+local SC = MR.Cfg.Silent
 
-MR.loop(0.2, function()
-    local st = A.Stats
-    if Cfg.Enabled and not statsWasOn then
-        st.shots, st.damage, st.since, st.stop = 0, 0, os.clock(), nil
-        statsWasOn = true
-    elseif not Cfg.Enabled and statsWasOn then
-        st.stop = os.clock()
-        statsWasOn = false
+local function redirect(remote, ...)
+    local tgt = A.SilentTarget
+    if not tgt or remote ~= A.SilentRemote then return end
+    local a = ...
+    if type(a) ~= "table" or a.RealTool ~= A.SilentTool then return end
+    local ht, lps = a.HumanoidTables, a.LaserProperties
+    if type(ht) ~= "table" or type(lps) ~= "table" then return end
+    local hum, part = tgt.hum, tgt.part
+    if hum.Health <= 0 or not part.Parent then return end
+    local entry = ht[1]
+    if type(entry) ~= "table" then
+        entry = {}
+        ht[1] = entry
     end
-    if not Cfg.Enabled then return end
-    for _, model in ipairs(MR.Targets.list()) do
-        local hum = MR.Targets.humanoid(model)
-        if hum then
-            local hp = hum.Health
-            local prev = seenHp[hum]
-            if prev and hp < prev then st.damage = st.damage + (prev - hp) end
-            seenHp[hum] = hp
+    entry.THumanoid = hum
+    entry.HeadHits = SC.Headshot and 1 or 0
+    entry.BodyHits = SC.Headshot and 0 or 1
+    local pos = part.Position
+    for _, lp in ipairs(lps) do
+        if type(lp) == "table" and typeof(lp[4]) == "CFrame" then
+            local o = lp[4].Position
+            local dir = aimDir(o, pos)
+            lp[3] = dir
+            lp[4] = CFrame.new(o, o + dir)
+            lp[5] = pos
         end
     end
-end, "aura-stats")
+end
+
+function A.setSilent(on)
+    if on then
+        if not A.install() then return false end
+        A.SilentFn = redirect
+    else
+        A.SilentFn = nil
+        A.SilentTarget = nil
+    end
+    return true
+end
+
+local held
+
+local function release()
+    local t = held
+    held = nil
+    if t then pcall(function() t:Deactivate() end) end
+end
+
+MR.loop(0.05, function()
+    if not SC.Enabled then
+        A.SilentTarget = nil
+        if held then release() end
+        return
+    end
+    local hum, char = MR.humanoid()
+    local tool = char and char:FindFirstChildOfClass("Tool")
+    if not tool or not isGun(tool) then
+        A.SilentTarget = nil
+        A.SilentTool = nil
+        if held then release() end
+        return
+    end
+    local root = MR.rootOf(char)
+    local o = origin(tool, root and root.Position or Vector3.zero)
+    local t = A.cands(tool, true, o, SC.Range, true, SC.Headshot)[1]
+    A.SilentRemote = weaponEvent()
+    A.SilentTool = tool
+    A.SilentTarget = t
+    if SC.AutoShoot and t then
+        if held ~= tool then
+            release()
+            held = tool
+            pcall(function() tool:Activate() end)
+        end
+    elseif held then
+        release()
+    end
+end, "silent-aim")
+
+table.insert(MR.Hooks, function()
+    A.SilentFn = nil
+    A.SilentTarget = nil
+    release()
+end)
 
 A.onCapture = function(tool, tpl)
     local a1 = tpl.args[1]
@@ -810,22 +780,6 @@ function A.setLearn(on)
         A.Capturing = false
     end
     return true
-end
-
-function A.dump()
-    local text = A.report()
-    local where = {}
-    if MR.Caps.clipboard then
-        if pcall(setclipboard, text) then where[#where + 1] = "clipboard" end
-    end
-    if MR.Caps.writefile then
-        if pcall(writefile, "MonkeyRush_diag.txt", text) then where[#where + 1] = "MonkeyRush_diag.txt" end
-    end
-    if #where == 0 then
-        print(text)
-        where[1] = "console"
-    end
-    return table.concat(where, " + ")
 end
 
 table.insert(MR.Hooks, function() A.Capturing = false end)
@@ -1196,7 +1150,7 @@ MR.bind(S.RunService.RenderStepped, function()
                     end
                     local sp = cam:WorldToViewportPoint(part.Position)
                     if sp.Z > 0 then
-                        setLine(f, Vector2.new(vp.X / 2, vp.Y), Vector2.new(sp.X, sp.Y))
+                        setLine(f, Vector2.new(vp.X / 2, vp.Y / 2), Vector2.new(sp.X, sp.Y))
                     else
                         f.Visible = false
                     end
@@ -1270,7 +1224,7 @@ C.accent = Color3.fromHSV(UI.hue, 1, 1)
 local function autoScale()
     local cam = workspace.CurrentCamera
     local x = cam and cam.ViewportSize.X or 1920
-    if UI.touch then return 0.7 end
+    if UI.touch then return 0.55 end
     return math.max(x / 1920, 0.68)
 end
 UI.scale = autoScale()
@@ -2058,218 +2012,6 @@ end
 
 return "e11"
 ]=====]
-order[#order + 1] = 'e11b'
-SRC['e11b'] = [=====[local MR = ...
-local S, LP = MR.S, MR.LP
-local UI = MR.UI
-local C = UI.C
-local Cfg = MR.Cfg
-
-Cfg.HealthBars = {Enabled = false}
-Cfg.PlayerESP = {Enabled = false}
-Cfg.Radar = {Enabled = false, Range = 150}
-Cfg.Crosshair = {Enabled = false}
-
-local function drop(map, key)
-    local o = map[key]
-    if o then
-        pcall(function() o:Destroy() end)
-        map[key] = nil
-    end
-end
-
-local function dropAll(map)
-    for k in pairs(map) do drop(map, k) end
-end
-
-local function abbreviate(n)
-    if n >= 1000000 then return string.format("%.1fM", n / 1000000) end
-    if n >= 1000 then return string.format("%.1fK", n / 1000) end
-    return tostring(math.floor(n))
-end
-
-local bars = {}
-
-local function makeBar(model, part)
-    local gui = MR.new("BillboardGui", {Size = UDim2.fromOffset(70, 12), StudsOffset = Vector3.new(0, 2.4, 0), AlwaysOnTop = true, MaxDistance = 300, Adornee = part}, model)
-    local back = MR.new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(20, 20, 20), BackgroundTransparency = 0.25, BorderSizePixel = 0}, gui)
-    local fill = MR.new("Frame", {Size = UDim2.fromScale(1, 1), BorderSizePixel = 0}, back)
-    local label = MR.new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", TextColor3 = Color3.fromRGB(255, 255, 255), Font = Enum.Font.GothamBold, TextSize = 9, TextStrokeTransparency = 0.5}, back)
-    return {gui = gui, fill = fill, label = label}
-end
-
-local function dropBar(model)
-    local b = bars[model]
-    if b then
-        pcall(function() b.gui:Destroy() end)
-        bars[model] = nil
-    end
-end
-
-local function dropBars()
-    for m in pairs(bars) do dropBar(m) end
-end
-
-MR.loop(0.1, function()
-    if not Cfg.HealthBars.Enabled then
-        if next(bars) then dropBars() end
-        return
-    end
-    local alive = {}
-    for _, model in ipairs(MR.Targets.list()) do
-        alive[model] = true
-        local hum = MR.Targets.humanoid(model)
-        local part = MR.Targets.root(model)
-        if hum and part then
-            local b = bars[model]
-            if not b or not b.gui.Parent then
-                dropBar(model)
-                b = makeBar(model, part)
-                bars[model] = b
-            end
-            local ratio = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
-            b.fill.Size = UDim2.fromScale(ratio, 1)
-            b.fill.BackgroundColor3 = Color3.fromHSV(ratio * 0.33, 0.85, 0.9)
-            b.label.Text = abbreviate(hum.Health)
-        end
-    end
-    for model in pairs(bars) do
-        if not alive[model] or not model.Parent then dropBar(model) end
-    end
-end, "healthbars")
-
-local pesp = {}
-
-MR.loop(0.25, function()
-    if not Cfg.PlayerESP.Enabled then
-        if next(pesp) then dropAll(pesp) end
-        return
-    end
-    local seen = {}
-    for _, p in ipairs(S.Players:GetPlayers()) do
-        if p ~= LP and p.Character then
-            seen[p] = true
-            local h = pesp[p]
-            if not h or not h.Parent or h.Adornee ~= p.Character then
-                drop(pesp, p)
-                pesp[p] = MR.new("Highlight", {FillColor = Color3.fromRGB(60, 140, 255), OutlineColor = Color3.fromRGB(255, 255, 255), FillTransparency = 0.5, OutlineTransparency = 0, Adornee = p.Character}, p.Character)
-            end
-        end
-    end
-    for p in pairs(pesp) do
-        if not seen[p] then drop(pesp, p) end
-    end
-end, "playeresp")
-
-local SIZE = 150
-local radarGui = MR.new("ScreenGui", {Name = "MonkeyRadar", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 95, Enabled = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, LP:WaitForChild("PlayerGui"))
-MR.J:add(radarGui)
-local radarRoot = UI.root(radarGui)
-local frame = MR.new("Frame", {Size = UDim2.fromOffset(SIZE, SIZE), Position = UDim2.fromOffset(20, 320), BackgroundColor3 = C.main, BackgroundTransparency = 0.25, BorderSizePixel = 0, Active = true}, radarRoot)
-MR.new("UICorner", {CornerRadius = UDim.new(1, 0)}, frame)
-local stroke = MR.new("UIStroke", {Thickness = 2}, frame)
-UI.onTheme(function() stroke.Color = C.accent end)
-local center = MR.new("Frame", {Size = UDim2.fromOffset(5, 5), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = C.white, BorderSizePixel = 0}, frame)
-MR.new("UICorner", {CornerRadius = UDim.new(1, 0)}, center)
-UI.makeDraggable(frame, frame)
-
-local dots = {}
-local zombieColor = Color3.fromRGB(255, 70, 70)
-local bossColor = Color3.fromRGB(190, 90, 255)
-local playerColor = Color3.fromRGB(80, 160, 255)
-
-local function getDot(i)
-    local d = dots[i]
-    if not d then
-        d = MR.new("Frame", {Size = UDim2.fromOffset(5, 5), AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, Visible = false}, frame)
-        MR.new("UICorner", {CornerRadius = UDim.new(1, 0)}, d)
-        dots[i] = d
-    end
-    return d
-end
-
-local function place(i, pos, rootPos, right, fwd, scale, half, color, size)
-    local d = pos - rootPos
-    local x, y = d:Dot(right) * scale, -d:Dot(fwd) * scale
-    local len = math.sqrt(x * x + y * y)
-    if len > half then
-        x = x / len * half
-        y = y / len * half
-    end
-    local dot = getDot(i)
-    dot.Position = UDim2.new(0.5, x, 0.5, y)
-    dot.Size = UDim2.fromOffset(size, size)
-    dot.BackgroundColor3 = color
-    dot.Visible = true
-end
-
-MR.loop(0.04, function()
-    if not Cfg.Radar.Enabled then
-        if radarGui.Enabled then radarGui.Enabled = false end
-        return
-    end
-    if not radarGui.Enabled then radarGui.Enabled = true end
-    local hum, char = MR.humanoid()
-    local root = hum and MR.rootOf(char)
-    local cam = workspace.CurrentCamera
-    if not root or not cam then return end
-    local look = cam.CFrame.LookVector
-    local fwd = Vector3.new(look.X, 0, look.Z)
-    if fwd.Magnitude < 0.01 then return end
-    fwd = fwd.Unit
-    local right = Vector3.new(-fwd.Z, 0, fwd.X)
-    local half = SIZE / 2 - 4
-    local scale = half / Cfg.Radar.Range
-    local rp = root.Position
-    local n = 0
-    for _, m in ipairs(MR.Targets.list()) do
-        if n >= 80 then break end
-        local part = MR.Targets.root(m)
-        if part then
-            n = n + 1
-            local boss = MR.Targets.isNamedBoss(m)
-            place(n, part.Position, rp, right, fwd, scale, half, boss and bossColor or zombieColor, boss and 7 or 5)
-        end
-    end
-    for _, p in ipairs(S.Players:GetPlayers()) do
-        if p ~= LP and p.Character and n < 100 then
-            local r = MR.rootOf(p.Character)
-            if r then
-                n = n + 1
-                place(n, r.Position, rp, right, fwd, scale, half, playerColor, 5)
-            end
-        end
-    end
-    for i = n + 1, #dots do dots[i].Visible = false end
-end, "radar")
-
-local chGui = MR.new("ScreenGui", {Name = "MonkeyCrosshair", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 92, Enabled = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, LP:WaitForChild("PlayerGui"))
-MR.J:add(chGui)
-local chParts = {}
-
-local function arm(size, pos)
-    chParts[#chParts + 1] = MR.new("Frame", {Size = size, AnchorPoint = Vector2.new(0.5, 0.5), Position = pos, BorderSizePixel = 0}, chGui)
-end
-
-arm(UDim2.fromOffset(2, 8), UDim2.new(0.5, 0, 0.5, -9))
-arm(UDim2.fromOffset(2, 8), UDim2.new(0.5, 0, 0.5, 9))
-arm(UDim2.fromOffset(8, 2), UDim2.new(0.5, -9, 0.5, 0))
-arm(UDim2.fromOffset(8, 2), UDim2.new(0.5, 9, 0.5, 0))
-UI.onTheme(function()
-    for _, f in ipairs(chParts) do f.BackgroundColor3 = C.accent end
-end)
-
-MR.loop(0.2, function()
-    chGui.Enabled = Cfg.Crosshair.Enabled
-end, "crosshair")
-
-table.insert(MR.Hooks, function()
-    dropBars()
-    dropAll(pesp)
-end)
-
-return "e11b"
-]=====]
 order[#order + 1] = 'e12'
 SRC['e12'] = [=====[local MR = ...
 local S, LP = MR.S, MR.LP
@@ -2290,12 +2032,12 @@ local World = UI.window("World", 1164, 60)
 
 local aura = Combat:module("Aura", function(on) Cfg.Aura.Enabled = on end)
 aura:slider("Fire rate", 20, 150, math.floor(Cfg.Aura.Rate * 1000 + 0.5), function(v) Cfg.Aura.Rate = v / 1000 end, 1, function(v) return v .. " ms" end)
-aura:slider("Targets per tick", 1, 6, Cfg.Aura.Targets, function(v) Cfg.Aura.Targets = math.floor(v) end)
 aura:slider("Range", 0, 2000, Cfg.Aura.Range, function(v) Cfg.Aura.Range = v end, 10, function(v) return v == 0 and "unlimited" or tostring(v) end)
 aura:toggle("Headshot", Cfg.Aura.Headshot, function(v) Cfg.Aura.Headshot = v end)
 aura:toggle("Auto rate", Cfg.Aura.AutoRate, function(v) Cfg.Aura.AutoRate = v end)
 aura:toggle("Weapon range limit", Cfg.Aura.WeaponRange, function(v) Cfg.Aura.WeaponRange = v end)
 aura:toggle("Line of sight", Cfg.Aura.LOS, function(v) Cfg.Aura.LOS = v end)
+aura:toggle("Spread across zombies", Cfg.Aura.Spread, function(v) Cfg.Aura.Spread = v end)
 aura:toggle("Use learned payload", Cfg.Aura.UseTemplate, function(v) Cfg.Aura.UseTemplate = v end)
 local learn
 learn = aura:toggle("Learn payload", false, function(v)
@@ -2306,20 +2048,26 @@ learn = aura:toggle("Learn payload", false, function(v)
         MR.Notify("Aura", "fire your gun manually to capture", "info")
     end
 end)
-aura:button("Copy diagnostics", function()
-    MR.Notify("Diagnostics", "saved to " .. A.dump(), "info")
+
+local silent
+silent = Combat:module("Silent Aim", function(on)
+    if not A.setSilent(on) and on then
+        Cfg.Silent.Enabled = false
+        silent.set(false, true)
+        MR.Notify("Silent Aim", "needs hookmetamethod", "alert")
+        return
+    end
+    Cfg.Silent.Enabled = on
 end)
+silent:toggle("Auto shoot", Cfg.Silent.AutoShoot, function(v) Cfg.Silent.AutoShoot = v end)
+silent:toggle("Headshot", Cfg.Silent.Headshot, function(v) Cfg.Silent.Headshot = v end)
+silent:slider("Range", 0, 2000, Cfg.Silent.Range, function(v) Cfg.Silent.Range = v end, 10, function(v) return v == 0 and "unlimited" or tostring(v) end)
 
 Visuals:module("ESP", function(on) Cfg.Visual.ESP = on end)
 Visuals:module("Tracers", function(on) Cfg.Visual.Tracers = on end)
 Visuals:module("NameTags", function(on) Cfg.Visual.NameTags = on end)
 local fov = Visuals:module("FOV", function(on) Cfg.FOV.Enabled = on end)
 fov:slider("Field of view", 30, 120, Cfg.FOV.Value, function(v) Cfg.FOV.Value = v end)
-Visuals:module("Health Bars", function(on) Cfg.HealthBars.Enabled = on end)
-Visuals:module("Player ESP", function(on) Cfg.PlayerESP.Enabled = on end)
-local radar = Visuals:module("Radar", function(on) Cfg.Radar.Enabled = on end)
-radar:slider("Range", 50, 400, Cfg.Radar.Range, function(v) Cfg.Radar.Range = v end, 10)
-Visuals:module("Crosshair", function(on) Cfg.Crosshair.Enabled = on end)
 
 local speed = Movement:module("Speed", function(on) Cfg.Speed.Enabled = on end)
 speed:slider("Speed", 16, 120, Cfg.Speed.Value, function(v) Cfg.Speed.Value = v end)
@@ -2336,11 +2084,6 @@ local tm = World:module("Time", function(on) Cfg.Time.Enabled = on end)
 tm:slider("Clock time", 0, 24, Cfg.Time.Value, function(v) Cfg.Time.Value = v end, 0.5, function(v) return string.format("%.1f", v) end)
 local grav = World:module("Gravity", function(on) Cfg.Gravity.Enabled = on end)
 grav:slider("Gravity", 10, 300, Cfg.Gravity.Value, function(v) Cfg.Gravity.Value = v end, 5)
-
-local diag = Misc:module("Diagnostics", function(on) Cfg.Debug = on end, true)
-diag:button("Copy report", function()
-    MR.Notify("Diagnostics", "saved to " .. A.dump(), "info")
-end)
 
 Misc:module("Anti AFK", function(on) Cfg.AntiAFK.Enabled = on end)
 
