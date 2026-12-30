@@ -281,9 +281,17 @@ MR.bind(S.RunService.RenderStepped, function()
     end
 end, "beams")
 
+local lastReal = 0
+
+local function LPchar()
+    return MR.LP.Character
+end
+
 local function redirect(remote, ...)
+    if remote ~= A.SilentRemote then return end
+    lastReal = os.clock()
     local tgt = A.SilentTarget
-    if not tgt or remote ~= A.SilentRemote then return end
+    if not tgt then return end
     local a = ...
     if type(a) ~= "table" or a.RealTool ~= A.SilentTool then return end
     local ht, lps = a.HumanoidTables, a.LaserProperties
@@ -348,7 +356,21 @@ MR.loop(0.05, function()
     end
     local root = MR.rootOf(char)
     local o = origin(tool, root and root.Position or Vector3.zero)
-    local t = A.cands(tool, true, o, SC.Range, true, SC.Headshot)[1]
+    local cands = A.cands(tool, true, o, SC.Range, true, SC.Headshot)
+    local t = cands[1]
+    if SC.Priority == 2 then
+        local tests = 0
+        for _, c in ipairs(cands) do
+            if MR.Targets.isBossTarget(c.model) then
+                tests = tests + 1
+                if tests > 4 then break end
+                if MR.Rays.clear(o, c.part.Position) then
+                    t = c
+                    break
+                end
+            end
+        end
+    end
     A.SilentRemote = weaponEvent()
     A.SilentTool = tool
     A.SilentTarget = t
@@ -362,6 +384,19 @@ MR.loop(0.05, function()
         release()
     end
 end, "silent-aim")
+
+MR.loop(0.05, function()
+    if not SC.Enabled or not SC.AutoShoot then return end
+    local t = A.SilentTarget
+    local tool = A.SilentTool
+    if not t or not tool or tool.Parent ~= LPchar() then return end
+    if os.clock() - lastReal < 0.35 then return end
+    if t.hum.Health <= 0 or not t.part.Parent then return end
+    A.fireGun(tool, t.hum, t.part.Position)
+    if SC.Tracer and #beamQueue < 30 then
+        beamQueue[#beamQueue + 1] = {origin(tool, t.part.Position), t.part.Position, Color3.fromRGB(0, 255, 255)}
+    end
+end, "silent-fire")
 
 table.insert(MR.Hooks, function()
     A.SilentFn = nil

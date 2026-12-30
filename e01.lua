@@ -29,6 +29,11 @@ function T.isNamedBoss(model)
     return n == "Slime Zombie" or n == "Zombie King" or n == "Super Phantom"
 end
 
+function T.isBossTarget(model)
+    if model:GetAttribute("Boss") == true or model:GetAttribute("$Boss") == true then return true end
+    return T.isNamedBoss(model)
+end
+
 local function isEnemy(model)
     if not model:IsA("Model") then return false end
     if S.Players:GetPlayerFromCharacter(model) then return false end

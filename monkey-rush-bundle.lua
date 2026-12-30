@@ -29,7 +29,7 @@ MR.Caps = {
 MR.Cfg = {
     Debug = false,
     Aura = {Enabled = false, Rate = 0.04, MinRate = 0.02, MaxRate = 0.12, AutoRate = true, Headshot = true, Range = 0, WeaponRange = true, LOS = false, Spread = true, UseTemplate = true, Learn = false},
-    Silent = {Enabled = false, AutoShoot = true, Headshot = true, Range = 0, Tracer = true},
+    Silent = {Enabled = false, AutoShoot = true, Headshot = true, Range = 0, Tracer = true, Priority = 1},
     Visual = {ESP = false, Tracers = false, NameTags = false},
     Speed = {Enabled = false, Value = 50, Range = 3},
     Fly = {Enabled = false, Speed = 50},
@@ -186,6 +186,11 @@ end
 function T.isNamedBoss(model)
     local n = model.Name
     return n == "Slime Zombie" or n == "Zombie King" or n == "Super Phantom"
+end
+
+function T.isBossTarget(model)
+    if model:GetAttribute("Boss") == true or model:GetAttribute("$Boss") == true then return true end
+    return T.isNamedBoss(model)
 end
 
 local function isEnemy(model)
@@ -710,9 +715,17 @@ MR.bind(S.RunService.RenderStepped, function()
     end
 end, "beams")
 
+local lastReal = 0
+
+local function LPchar()
+    return MR.LP.Character
+end
+
 local function redirect(remote, ...)
+    if remote ~= A.SilentRemote then return end
+    lastReal = os.clock()
     local tgt = A.SilentTarget
-    if not tgt or remote ~= A.SilentRemote then return end
+    if not tgt then return end
     local a = ...
     if type(a) ~= "table" or a.RealTool ~= A.SilentTool then return end
     local ht, lps = a.HumanoidTables, a.LaserProperties
@@ -777,7 +790,21 @@ MR.loop(0.05, function()
     end
     local root = MR.rootOf(char)
     local o = origin(tool, root and root.Position or Vector3.zero)
-    local t = A.cands(tool, true, o, SC.Range, true, SC.Headshot)[1]
+    local cands = A.cands(tool, true, o, SC.Range, true, SC.Headshot)
+    local t = cands[1]
+    if SC.Priority == 2 then
+        local tests = 0
+        for _, c in ipairs(cands) do
+            if MR.Targets.isBossTarget(c.model) then
+                tests = tests + 1
+                if tests > 4 then break end
+                if MR.Rays.clear(o, c.part.Position) then
+                    t = c
+                    break
+                end
+            end
+        end
+    end
     A.SilentRemote = weaponEvent()
     A.SilentTool = tool
     A.SilentTarget = t
@@ -791,6 +818,19 @@ MR.loop(0.05, function()
         release()
     end
 end, "silent-aim")
+
+MR.loop(0.05, function()
+    if not SC.Enabled or not SC.AutoShoot then return end
+    local t = A.SilentTarget
+    local tool = A.SilentTool
+    if not t or not tool or tool.Parent ~= LPchar() then return end
+    if os.clock() - lastReal < 0.35 then return end
+    if t.hum.Health <= 0 or not t.part.Parent then return end
+    A.fireGun(tool, t.hum, t.part.Position)
+    if SC.Tracer and #beamQueue < 30 then
+        beamQueue[#beamQueue + 1] = {origin(tool, t.part.Position), t.part.Position, Color3.fromRGB(0, 255, 255)}
+    end
+end, "silent-fire")
 
 table.insert(MR.Hooks, function()
     A.SilentFn = nil
@@ -1271,7 +1311,7 @@ C.accent = Color3.fromHSV(UI.hue, 1, 1)
 local function autoScale()
     local cam = workspace.CurrentCamera
     local x = cam and cam.ViewportSize.X or 1920
-    if UI.touch then return 0.55 end
+    if UI.touch then return 0.5 end
     return math.max(x / 1920, 0.68)
 end
 UI.scale = autoScale()
@@ -2108,6 +2148,7 @@ silent = Combat:module("Silent Aim", function(on)
 end)
 silent:toggle("Auto shoot", Cfg.Silent.AutoShoot, function(v) Cfg.Silent.AutoShoot = v end)
 silent:toggle("Bullet tracer", Cfg.Silent.Tracer, function(v) Cfg.Silent.Tracer = v end)
+silent:slider("Target priority", 1, 2, Cfg.Silent.Priority, function(v) Cfg.Silent.Priority = math.floor(v + 0.5) end, 1, function(v) return v >= 2 and "Bosses" or "Regular" end)
 silent:toggle("Headshot", Cfg.Silent.Headshot, function(v) Cfg.Silent.Headshot = v end)
 silent:slider("Range", 0, 2000, Cfg.Silent.Range, function(v) Cfg.Silent.Range = v end, 10, function(v) return v == 0 and "unlimited" or tostring(v) end)
 

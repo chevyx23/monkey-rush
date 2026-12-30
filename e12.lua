@@ -46,6 +46,7 @@ silent = Combat:module("Silent Aim", function(on)
 end)
 silent:toggle("Auto shoot", Cfg.Silent.AutoShoot, function(v) Cfg.Silent.AutoShoot = v end)
 silent:toggle("Bullet tracer", Cfg.Silent.Tracer, function(v) Cfg.Silent.Tracer = v end)
+silent:slider("Target priority", 1, 2, Cfg.Silent.Priority, function(v) Cfg.Silent.Priority = math.floor(v + 0.5) end, 1, function(v) return v >= 2 and "Bosses" or "Regular" end)
 silent:toggle("Headshot", Cfg.Silent.Headshot, function(v) Cfg.Silent.Headshot = v end)
 silent:slider("Range", 0, 2000, Cfg.Silent.Range, function(v) Cfg.Silent.Range = v end, 10, function(v) return v == 0 and "unlimited" or tostring(v) end)
 
