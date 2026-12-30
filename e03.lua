@@ -88,7 +88,7 @@ local function record(remote, method, ...)
     local args = table.pack(...)
     local tool = LP.Character and LP.Character:FindFirstChildOfClass("Tool")
     local shots = shotLike(args)
-    local entry = {path = pathOf(remote), method = method, shot = shots, tool = tool and tool.Name or "none", args = serialize(args, 0)}
+    local entry = {t = os.clock(), path = pathOf(remote), method = method, shot = shots, tool = tool and tool.Name or "none", args = serialize(args, 0)}
     A.Calls[#A.Calls + 1] = entry
     if #A.Calls > 60 then table.remove(A.Calls, 1) end
     if tool and shots and refsTool(args, tool) then
@@ -173,6 +173,31 @@ function A.report()
     out[#out + 1] = "== payload shape diff (ours vs real) =="
     if #A.Diffs == 0 then out[#out + 1] = "none recorded" end
     for _, d in ipairs(A.Diffs) do out[#out + 1] = d end
+    out[#out + 1] = ""
+    out[#out + 1] = "== real gun fire rate (from calls seen while learning) =="
+    local n, first, last = 0, nil, nil
+    for _, c in ipairs(A.Calls) do
+        if c.shot then
+            n = n + 1
+            first = first or c.t
+            last = c.t
+        end
+    end
+    if n > 1 and last > first then
+        out[#out + 1] = string.format("%d shots in %.2f s = %.1f shots/s", n, last - first, (n - 1) / (last - first))
+    else
+        out[#out + 1] = "not enough shots captured"
+    end
+    out[#out + 1] = ""
+    out[#out + 1] = "== aura stats (since Aura was last turned on) =="
+    local st = A.Stats
+    if st and st.shots > 0 then
+        local dt = math.max((st.stop or os.clock()) - st.since, 0.001)
+        out[#out + 1] = string.format("shots sent %d in %.1f s = %.1f/s, targets per tick %s, fire rate %s", st.shots, dt, st.shots / dt, tostring(MR.Cfg.Aura.Targets), tostring(MR.Cfg.Aura.Rate))
+        out[#out + 1] = string.format("damage seen on targets %.0f = %.1f/s (approximate)", st.damage, st.damage / dt)
+    else
+        out[#out + 1] = "no aura shots recorded"
+    end
     out[#out + 1] = ""
     out[#out + 1] = "== remote calls seen while learning (latest last) =="
     for _, c in ipairs(A.Calls) do
