@@ -4,17 +4,27 @@ local A = MR.Aura
 local Cfg = MR.Cfg.Aura
 
 local function weaponEvent()
-    local ev = S.ReplicatedStorage:FindFirstChild("WeaponEvent")
+    local rem = S.ReplicatedStorage:FindFirstChild("Remotes")
+    local ev = rem and rem:FindFirstChild("WeaponEvent") or S.ReplicatedStorage:FindFirstChild("WeaponEvent")
     if ev and ev:IsA("RemoteEvent") then return ev end
 end
 
 local function isGun(tool)
+    if A.Templates[tool.Name] then return true end
     for _, c in ipairs(tool:GetChildren()) do
-        if string.find(c.Name, "GunController", 1, true) then return true end
+        if string.find(string.lower(c.Name), "gun", 1, true) then return true end
     end
     return false
 end
 A.isGun = isGun
+
+local slotFlip = setmetatable({}, {__mode = "k"})
+
+local function nextSlot(tool)
+    local n = (slotFlip[tool] or 0) % 2 + 1
+    slotFlip[tool] = n
+    return n
+end
 
 local function origin(tool, fallback)
     local handle = tool:FindFirstChild("Handle")
@@ -34,19 +44,21 @@ end
 function A.buildPayload(tool, hum, pos, o)
     local handle = tool:FindFirstChild("Handle")
     local head = Cfg.Headshot
+    local dir = aimDir(o, pos)
     return {
         RealTool = tool,
-        Tool = tool,
+        RRR = tool,
+        Tool = "RRR" .. nextSlot(tool),
         HumanoidTables = {{THumanoid = hum, HeadHits = head and 1 or 0, BodyHits = head and 0 or 1}},
         LaserProperties = {{
-            handle and handle.Material or Enum.Material.Plastic,
-            tool:GetAttribute("BulletColor") or BrickColor.new("White"),
-            aimDir(o, pos),
-            CFrame.new(o, o + aimDir(o, pos)),
+            handle and handle.Material.Name or "Plastic",
+            tool:GetAttribute("BulletColor") or BrickColor.new("Toothpaste"),
+            dir,
+            CFrame.new(o, o + dir),
             pos,
-            tool:GetAttribute("Range") or 300,
+            tool:GetAttribute("Range") or 900,
             true,
-            Vector3.new(0, 1, 0)
+            -dir
         }}
     }
 end
@@ -56,13 +68,23 @@ local function patch(args, tool, hum, pos, o)
         local a = args[i]
         if a == nil then continue end
         if type(a) == "table" then
-            if a.Tool ~= nil then a.Tool = tool end
+            if type(a.Tool) == "string" then
+                local base = string.match(a.Tool, "^(%D+)%d+$")
+                if base then a.Tool = base .. nextSlot(tool) end
+            elseif a.Tool ~= nil then
+                a.Tool = tool
+            end
             if a.RealTool ~= nil then a.RealTool = tool end
-            local ht = type(a.HumanoidTables) == "table" and a.HumanoidTables[1]
-            if type(ht) == "table" then
+            if typeof(a.RRR) == "Instance" then a.RRR = tool end
+            if type(a.HumanoidTables) == "table" then
+                local ht = a.HumanoidTables[1]
+                if type(ht) ~= "table" then
+                    ht = {}
+                    a.HumanoidTables[1] = ht
+                end
                 ht.THumanoid = hum
-                if ht.HeadHits ~= nil then ht.HeadHits = Cfg.Headshot and 1 or 0 end
-                if ht.BodyHits ~= nil then ht.BodyHits = Cfg.Headshot and 0 or 1 end
+                ht.HeadHits = Cfg.Headshot and 1 or 0
+                ht.BodyHits = Cfg.Headshot and 0 or 1
             end
             local lp = type(a.LaserProperties) == "table" and a.LaserProperties[1]
             if type(lp) == "table" then

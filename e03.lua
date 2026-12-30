@@ -146,6 +146,18 @@ end
 
 function A.report()
     local out = {"MonkeyRush " .. MR.Version .. " diagnostics", "time " .. os.date("%Y-%m-%d %H:%M:%S"), "placeId " .. tostring(game.PlaceId), ""}
+    out[#out + 1] = "== equipped tool =="
+    local ch = LP.Character
+    local eq = ch and ch:FindFirstChildOfClass("Tool")
+    if eq then
+        out[#out + 1] = eq.Name .. " isGun=" .. tostring(A.isGun and A.isGun(eq))
+        for _, c in ipairs(eq:GetChildren()) do
+            out[#out + 1] = "  " .. c.ClassName .. " " .. c.Name
+        end
+    else
+        out[#out + 1] = "none equipped"
+    end
+    out[#out + 1] = ""
     out[#out + 1] = "== captured shot templates =="
     local any = false
     for toolName, list in pairs(A.Templates) do
