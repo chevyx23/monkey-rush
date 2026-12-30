@@ -28,8 +28,7 @@ MR.Caps = {
 }
 MR.Cfg = {
     Debug = false,
-    Aura = {Enabled = false, Rate = 0, MinRate = 0, MaxRate = 0.12, AutoRate = false, Targets = 3, Headshot = true, Range = 0, WeaponRange = true, LOS = true, UseTemplate = true, Learn = false},
-    Bring = {Enabled = false, Distance = 12, Reach = 100},
+    Aura = {Enabled = false, Rate = 0.04, MinRate = 0.02, MaxRate = 0.12, AutoRate = true, Targets = 1, Headshot = true, Range = 0, WeaponRange = true, LOS = true, UseTemplate = true, Learn = false},
     Visual = {ESP = false, Tracers = false, NameTags = false},
     Speed = {Enabled = false, Value = 50, Range = 3},
     Fly = {Enabled = false, Speed = 50},
@@ -246,77 +245,6 @@ function R.clear(a, b)
 end
 
 return "e01"
-]=====]
-order[#order + 1] = 'e02'
-SRC['e02'] = [=====[local MR = ...
-local Cfg = MR.Cfg.Bring
-
-local B = {}
-MR.Bring = B
-
-local function rotateY(v, ang)
-    local c, s = math.cos(ang), math.sin(ang)
-    return Vector3.new(v.X * c + v.Z * s, 0, -v.X * s + v.Z * c)
-end
-
-function B.spots(origin, forward, count, distance)
-    local out = {}
-    for i = 1, count do
-        local ang = ((i - 1) % 5 - 2) * 0.22
-        local dir = rotateY(forward, ang)
-        local hit = MR.Rays.cast(origin, dir * distance)
-        local d = hit and (hit.Distance - 3) or distance
-        local spot
-        if d >= 3 then
-            local p = origin + dir * d
-            if MR.Rays.cast(p, Vector3.new(0, -15, 0)) then spot = p end
-        end
-        out[i] = spot
-    end
-    return out
-end
-
-local function step()
-    local hum, char = MR.humanoid()
-    if not hum then return end
-    local root = char:FindFirstChild("HumanoidRootPart")
-    if not root then return end
-    local origin = root.Position
-    local look = root.CFrame.LookVector
-    local forward = Vector3.new(look.X, 0, look.Z)
-    if forward.Magnitude < 0.01 then return end
-    forward = forward.Unit
-    local pulled = {}
-    for _, model in ipairs(MR.Targets.list()) do
-        local part = MR.Targets.root(model)
-        if part then
-            local p = part.Position
-            local dx, dz = p.X - origin.X, p.Z - origin.Z
-            if math.sqrt(dx * dx + dz * dz) <= Cfg.Reach and MR.Rays.clear(origin, p) then
-                pulled[#pulled + 1] = part
-            end
-        end
-    end
-    if #pulled == 0 then return end
-    local spots = B.spots(origin, forward, #pulled, Cfg.Distance)
-    for i, part in ipairs(pulled) do
-        local spot = spots[i]
-        if spot then
-            local cur = part.Position
-            local flat = Vector3.new(cur.X - spot.X, 0, cur.Z - spot.Z)
-            if flat.Magnitude > 1.5 then
-                part.CFrame = CFrame.new(spot, Vector3.new(origin.X, spot.Y, origin.Z))
-                part.AssemblyLinearVelocity = Vector3.zero
-            end
-        end
-    end
-end
-
-MR.loop(0.1, function()
-    if Cfg.Enabled then step() end
-end, "bring")
-
-return "e02"
 ]=====]
 order[#order + 1] = 'e03'
 SRC['e03'] = [=====[local MR = ...
@@ -2130,6 +2058,218 @@ end
 
 return "e11"
 ]=====]
+order[#order + 1] = 'e11b'
+SRC['e11b'] = [=====[local MR = ...
+local S, LP = MR.S, MR.LP
+local UI = MR.UI
+local C = UI.C
+local Cfg = MR.Cfg
+
+Cfg.HealthBars = {Enabled = false}
+Cfg.PlayerESP = {Enabled = false}
+Cfg.Radar = {Enabled = false, Range = 150}
+Cfg.Crosshair = {Enabled = false}
+
+local function drop(map, key)
+    local o = map[key]
+    if o then
+        pcall(function() o:Destroy() end)
+        map[key] = nil
+    end
+end
+
+local function dropAll(map)
+    for k in pairs(map) do drop(map, k) end
+end
+
+local function abbreviate(n)
+    if n >= 1000000 then return string.format("%.1fM", n / 1000000) end
+    if n >= 1000 then return string.format("%.1fK", n / 1000) end
+    return tostring(math.floor(n))
+end
+
+local bars = {}
+
+local function makeBar(model, part)
+    local gui = MR.new("BillboardGui", {Size = UDim2.fromOffset(70, 12), StudsOffset = Vector3.new(0, 2.4, 0), AlwaysOnTop = true, MaxDistance = 300, Adornee = part}, model)
+    local back = MR.new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(20, 20, 20), BackgroundTransparency = 0.25, BorderSizePixel = 0}, gui)
+    local fill = MR.new("Frame", {Size = UDim2.fromScale(1, 1), BorderSizePixel = 0}, back)
+    local label = MR.new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", TextColor3 = Color3.fromRGB(255, 255, 255), Font = Enum.Font.GothamBold, TextSize = 9, TextStrokeTransparency = 0.5}, back)
+    return {gui = gui, fill = fill, label = label}
+end
+
+local function dropBar(model)
+    local b = bars[model]
+    if b then
+        pcall(function() b.gui:Destroy() end)
+        bars[model] = nil
+    end
+end
+
+local function dropBars()
+    for m in pairs(bars) do dropBar(m) end
+end
+
+MR.loop(0.1, function()
+    if not Cfg.HealthBars.Enabled then
+        if next(bars) then dropBars() end
+        return
+    end
+    local alive = {}
+    for _, model in ipairs(MR.Targets.list()) do
+        alive[model] = true
+        local hum = MR.Targets.humanoid(model)
+        local part = MR.Targets.root(model)
+        if hum and part then
+            local b = bars[model]
+            if not b or not b.gui.Parent then
+                dropBar(model)
+                b = makeBar(model, part)
+                bars[model] = b
+            end
+            local ratio = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+            b.fill.Size = UDim2.fromScale(ratio, 1)
+            b.fill.BackgroundColor3 = Color3.fromHSV(ratio * 0.33, 0.85, 0.9)
+            b.label.Text = abbreviate(hum.Health)
+        end
+    end
+    for model in pairs(bars) do
+        if not alive[model] or not model.Parent then dropBar(model) end
+    end
+end, "healthbars")
+
+local pesp = {}
+
+MR.loop(0.25, function()
+    if not Cfg.PlayerESP.Enabled then
+        if next(pesp) then dropAll(pesp) end
+        return
+    end
+    local seen = {}
+    for _, p in ipairs(S.Players:GetPlayers()) do
+        if p ~= LP and p.Character then
+            seen[p] = true
+            local h = pesp[p]
+            if not h or not h.Parent or h.Adornee ~= p.Character then
+                drop(pesp, p)
+                pesp[p] = MR.new("Highlight", {FillColor = Color3.fromRGB(60, 140, 255), OutlineColor = Color3.fromRGB(255, 255, 255), FillTransparency = 0.5, OutlineTransparency = 0, Adornee = p.Character}, p.Character)
+            end
+        end
+    end
+    for p in pairs(pesp) do
+        if not seen[p] then drop(pesp, p) end
+    end
+end, "playeresp")
+
+local SIZE = 150
+local radarGui = MR.new("ScreenGui", {Name = "MonkeyRadar", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 95, Enabled = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, LP:WaitForChild("PlayerGui"))
+MR.J:add(radarGui)
+local radarRoot = UI.root(radarGui)
+local frame = MR.new("Frame", {Size = UDim2.fromOffset(SIZE, SIZE), Position = UDim2.fromOffset(20, 320), BackgroundColor3 = C.main, BackgroundTransparency = 0.25, BorderSizePixel = 0, Active = true}, radarRoot)
+MR.new("UICorner", {CornerRadius = UDim.new(1, 0)}, frame)
+local stroke = MR.new("UIStroke", {Thickness = 2}, frame)
+UI.onTheme(function() stroke.Color = C.accent end)
+local center = MR.new("Frame", {Size = UDim2.fromOffset(5, 5), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = C.white, BorderSizePixel = 0}, frame)
+MR.new("UICorner", {CornerRadius = UDim.new(1, 0)}, center)
+UI.makeDraggable(frame, frame)
+
+local dots = {}
+local zombieColor = Color3.fromRGB(255, 70, 70)
+local bossColor = Color3.fromRGB(190, 90, 255)
+local playerColor = Color3.fromRGB(80, 160, 255)
+
+local function getDot(i)
+    local d = dots[i]
+    if not d then
+        d = MR.new("Frame", {Size = UDim2.fromOffset(5, 5), AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, Visible = false}, frame)
+        MR.new("UICorner", {CornerRadius = UDim.new(1, 0)}, d)
+        dots[i] = d
+    end
+    return d
+end
+
+local function place(i, pos, rootPos, right, fwd, scale, half, color, size)
+    local d = pos - rootPos
+    local x, y = d:Dot(right) * scale, -d:Dot(fwd) * scale
+    local len = math.sqrt(x * x + y * y)
+    if len > half then
+        x = x / len * half
+        y = y / len * half
+    end
+    local dot = getDot(i)
+    dot.Position = UDim2.new(0.5, x, 0.5, y)
+    dot.Size = UDim2.fromOffset(size, size)
+    dot.BackgroundColor3 = color
+    dot.Visible = true
+end
+
+MR.loop(0.04, function()
+    if not Cfg.Radar.Enabled then
+        if radarGui.Enabled then radarGui.Enabled = false end
+        return
+    end
+    if not radarGui.Enabled then radarGui.Enabled = true end
+    local hum, char = MR.humanoid()
+    local root = hum and MR.rootOf(char)
+    local cam = workspace.CurrentCamera
+    if not root or not cam then return end
+    local look = cam.CFrame.LookVector
+    local fwd = Vector3.new(look.X, 0, look.Z)
+    if fwd.Magnitude < 0.01 then return end
+    fwd = fwd.Unit
+    local right = Vector3.new(-fwd.Z, 0, fwd.X)
+    local half = SIZE / 2 - 4
+    local scale = half / Cfg.Radar.Range
+    local rp = root.Position
+    local n = 0
+    for _, m in ipairs(MR.Targets.list()) do
+        if n >= 80 then break end
+        local part = MR.Targets.root(m)
+        if part then
+            n = n + 1
+            local boss = MR.Targets.isNamedBoss(m)
+            place(n, part.Position, rp, right, fwd, scale, half, boss and bossColor or zombieColor, boss and 7 or 5)
+        end
+    end
+    for _, p in ipairs(S.Players:GetPlayers()) do
+        if p ~= LP and p.Character and n < 100 then
+            local r = MR.rootOf(p.Character)
+            if r then
+                n = n + 1
+                place(n, r.Position, rp, right, fwd, scale, half, playerColor, 5)
+            end
+        end
+    end
+    for i = n + 1, #dots do dots[i].Visible = false end
+end, "radar")
+
+local chGui = MR.new("ScreenGui", {Name = "MonkeyCrosshair", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 92, Enabled = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, LP:WaitForChild("PlayerGui"))
+MR.J:add(chGui)
+local chParts = {}
+
+local function arm(size, pos)
+    chParts[#chParts + 1] = MR.new("Frame", {Size = size, AnchorPoint = Vector2.new(0.5, 0.5), Position = pos, BorderSizePixel = 0}, chGui)
+end
+
+arm(UDim2.fromOffset(2, 8), UDim2.new(0.5, 0, 0.5, -9))
+arm(UDim2.fromOffset(2, 8), UDim2.new(0.5, 0, 0.5, 9))
+arm(UDim2.fromOffset(8, 2), UDim2.new(0.5, -9, 0.5, 0))
+arm(UDim2.fromOffset(8, 2), UDim2.new(0.5, 9, 0.5, 0))
+UI.onTheme(function()
+    for _, f in ipairs(chParts) do f.BackgroundColor3 = C.accent end
+end)
+
+MR.loop(0.2, function()
+    chGui.Enabled = Cfg.Crosshair.Enabled
+end, "crosshair")
+
+table.insert(MR.Hooks, function()
+    dropBars()
+    dropAll(pesp)
+end)
+
+return "e11b"
+]=====]
 order[#order + 1] = 'e12'
 SRC['e12'] = [=====[local MR = ...
 local S, LP = MR.S, MR.LP
@@ -2149,7 +2289,7 @@ local Misc = UI.window("Misc", 932, 60)
 local World = UI.window("World", 1164, 60)
 
 local aura = Combat:module("Aura", function(on) Cfg.Aura.Enabled = on end)
-aura:slider("Fire rate", 0, 150, math.floor(Cfg.Aura.Rate * 1000 + 0.5), function(v) Cfg.Aura.Rate = v / 1000 end, 1, function(v) return v == 0 and "max" or v .. " ms" end)
+aura:slider("Fire rate", 20, 150, math.floor(Cfg.Aura.Rate * 1000 + 0.5), function(v) Cfg.Aura.Rate = v / 1000 end, 1, function(v) return v .. " ms" end)
 aura:slider("Targets per tick", 1, 6, Cfg.Aura.Targets, function(v) Cfg.Aura.Targets = math.floor(v) end)
 aura:slider("Range", 0, 2000, Cfg.Aura.Range, function(v) Cfg.Aura.Range = v end, 10, function(v) return v == 0 and "unlimited" or tostring(v) end)
 aura:toggle("Headshot", Cfg.Aura.Headshot, function(v) Cfg.Aura.Headshot = v end)
@@ -2170,15 +2310,16 @@ aura:button("Copy diagnostics", function()
     MR.Notify("Diagnostics", "saved to " .. A.dump(), "info")
 end)
 
-local bring = Combat:module("Bring All", function(on) Cfg.Bring.Enabled = on end)
-bring:slider("Distance", 6, 25, Cfg.Bring.Distance, function(v) Cfg.Bring.Distance = v end)
-bring:slider("Reach", 20, 300, Cfg.Bring.Reach, function(v) Cfg.Bring.Reach = v end, 5)
-
 Visuals:module("ESP", function(on) Cfg.Visual.ESP = on end)
 Visuals:module("Tracers", function(on) Cfg.Visual.Tracers = on end)
 Visuals:module("NameTags", function(on) Cfg.Visual.NameTags = on end)
 local fov = Visuals:module("FOV", function(on) Cfg.FOV.Enabled = on end)
 fov:slider("Field of view", 30, 120, Cfg.FOV.Value, function(v) Cfg.FOV.Value = v end)
+Visuals:module("Health Bars", function(on) Cfg.HealthBars.Enabled = on end)
+Visuals:module("Player ESP", function(on) Cfg.PlayerESP.Enabled = on end)
+local radar = Visuals:module("Radar", function(on) Cfg.Radar.Enabled = on end)
+radar:slider("Range", 50, 400, Cfg.Radar.Range, function(v) Cfg.Radar.Range = v end, 10)
+Visuals:module("Crosshair", function(on) Cfg.Crosshair.Enabled = on end)
 
 local speed = Movement:module("Speed", function(on) Cfg.Speed.Enabled = on end)
 speed:slider("Speed", 16, 120, Cfg.Speed.Value, function(v) Cfg.Speed.Value = v end)
@@ -2204,10 +2345,6 @@ end)
 Misc:module("Anti AFK", function(on) Cfg.AntiAFK.Enabled = on end)
 
 for _, m in ipairs(UI.mods) do UI.optBind(m) end
-
-Misc:action("Rejoin", function()
-    pcall(function() game:GetService("TeleportService"):Teleport(game.PlaceId, LP) end)
-end)
 
 for _, w in ipairs({Combat, Visuals, Movement, Misc, World}) do w:sort() end
 

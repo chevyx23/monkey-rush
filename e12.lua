@@ -16,7 +16,7 @@ local Misc = UI.window("Misc", 932, 60)
 local World = UI.window("World", 1164, 60)
 
 local aura = Combat:module("Aura", function(on) Cfg.Aura.Enabled = on end)
-aura:slider("Fire rate", 0, 150, math.floor(Cfg.Aura.Rate * 1000 + 0.5), function(v) Cfg.Aura.Rate = v / 1000 end, 1, function(v) return v == 0 and "max" or v .. " ms" end)
+aura:slider("Fire rate", 20, 150, math.floor(Cfg.Aura.Rate * 1000 + 0.5), function(v) Cfg.Aura.Rate = v / 1000 end, 1, function(v) return v .. " ms" end)
 aura:slider("Targets per tick", 1, 6, Cfg.Aura.Targets, function(v) Cfg.Aura.Targets = math.floor(v) end)
 aura:slider("Range", 0, 2000, Cfg.Aura.Range, function(v) Cfg.Aura.Range = v end, 10, function(v) return v == 0 and "unlimited" or tostring(v) end)
 aura:toggle("Headshot", Cfg.Aura.Headshot, function(v) Cfg.Aura.Headshot = v end)
@@ -37,15 +37,16 @@ aura:button("Copy diagnostics", function()
     MR.Notify("Diagnostics", "saved to " .. A.dump(), "info")
 end)
 
-local bring = Combat:module("Bring All", function(on) Cfg.Bring.Enabled = on end)
-bring:slider("Distance", 6, 25, Cfg.Bring.Distance, function(v) Cfg.Bring.Distance = v end)
-bring:slider("Reach", 20, 300, Cfg.Bring.Reach, function(v) Cfg.Bring.Reach = v end, 5)
-
 Visuals:module("ESP", function(on) Cfg.Visual.ESP = on end)
 Visuals:module("Tracers", function(on) Cfg.Visual.Tracers = on end)
 Visuals:module("NameTags", function(on) Cfg.Visual.NameTags = on end)
 local fov = Visuals:module("FOV", function(on) Cfg.FOV.Enabled = on end)
 fov:slider("Field of view", 30, 120, Cfg.FOV.Value, function(v) Cfg.FOV.Value = v end)
+Visuals:module("Health Bars", function(on) Cfg.HealthBars.Enabled = on end)
+Visuals:module("Player ESP", function(on) Cfg.PlayerESP.Enabled = on end)
+local radar = Visuals:module("Radar", function(on) Cfg.Radar.Enabled = on end)
+radar:slider("Range", 50, 400, Cfg.Radar.Range, function(v) Cfg.Radar.Range = v end, 10)
+Visuals:module("Crosshair", function(on) Cfg.Crosshair.Enabled = on end)
 
 local speed = Movement:module("Speed", function(on) Cfg.Speed.Enabled = on end)
 speed:slider("Speed", 16, 120, Cfg.Speed.Value, function(v) Cfg.Speed.Value = v end)
@@ -71,10 +72,6 @@ end)
 Misc:module("Anti AFK", function(on) Cfg.AntiAFK.Enabled = on end)
 
 for _, m in ipairs(UI.mods) do UI.optBind(m) end
-
-Misc:action("Rejoin", function()
-    pcall(function() game:GetService("TeleportService"):Teleport(game.PlaceId, LP) end)
-end)
 
 for _, w in ipairs({Combat, Visuals, Movement, Misc, World}) do w:sort() end
 
