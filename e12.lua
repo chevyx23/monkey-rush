@@ -14,6 +14,8 @@ local Visuals = UI.window("Visuals", 468, 60)
 local Movement = UI.window("Movement", 700, 60)
 local Misc = UI.window("Misc", 932, 60)
 local World = UI.window("World", 1164, 60)
+local Cosmetics = UI.window("Cosmetics", 1396, 60)
+local MusicWin = UI.window("Music", 1628, 60)
 
 local aura = Combat:module("Aura", function(on) Cfg.Aura.Enabled = on end)
 aura:slider("Fire rate", 20, 150, math.floor(Cfg.Aura.Rate * 1000 + 0.5), function(v) Cfg.Aura.Rate = v / 1000 end, 1, function(v) return v .. " ms" end)
@@ -33,22 +35,6 @@ learn = aura:toggle("Learn payload", false, function(v)
         MR.Notify("Aura", "fire your gun manually to capture", "info")
     end
 end)
-
-local silent
-silent = Combat:module("Silent Aim", function(on)
-    if not A.setSilent(on) and on then
-        Cfg.Silent.Enabled = false
-        silent.set(false, true)
-        MR.Notify("Silent Aim", "needs hookmetamethod", "alert")
-        return
-    end
-    Cfg.Silent.Enabled = on
-end)
-silent:toggle("Auto shoot", Cfg.Silent.AutoShoot, function(v) Cfg.Silent.AutoShoot = v end)
-silent:toggle("Bullet tracer", Cfg.Silent.Tracer, function(v) Cfg.Silent.Tracer = v end)
-silent:slider("Target priority", 1, 2, Cfg.Silent.Priority, function(v) Cfg.Silent.Priority = math.floor(v + 0.5) end, 1, function(v) return v >= 2 and "Bosses" or "Regular" end)
-silent:toggle("Headshot", Cfg.Silent.Headshot, function(v) Cfg.Silent.Headshot = v end)
-silent:slider("Range", 0, 2000, Cfg.Silent.Range, function(v) Cfg.Silent.Range = v end, 10, function(v) return v == 0 and "unlimited" or tostring(v) end)
 
 Visuals:module("ESP", function(on) Cfg.Visual.ESP = on end)
 Visuals:module("Tracers", function(on) Cfg.Visual.Tracers = on end)
@@ -72,11 +58,69 @@ tm:slider("Clock time", 0, 24, Cfg.Time.Value, function(v) Cfg.Time.Value = v en
 local grav = World:module("Gravity", function(on) Cfg.Gravity.Enabled = on end)
 grav:slider("Gravity", 10, 300, Cfg.Gravity.Value, function(v) Cfg.Gravity.Value = v end, 5)
 
+local function colorSlider(mod, c)
+    mod:slider("Colour", 1, MR.PaletteCount, c.Color, function(v) c.Color = math.floor(v + 0.5) end, 1, function(v) return MR.paletteName(math.floor(v + 0.5)) end)
+end
+
+local cape = Cosmetics:module("Cape", function(on) Cfg.Cape.Enabled = on end)
+colorSlider(cape, Cfg.Cape)
+cape:slider("Length", 2, 7, Cfg.Cape.Length, function(v) Cfg.Cape.Length = v end, 0.5)
+local hatMod = Cosmetics:module("China Hat", function(on) Cfg.ChinaHat.Enabled = on end)
+colorSlider(hatMod, Cfg.ChinaHat)
+local trailMod = Cosmetics:module("Player Trails", function(on) Cfg.Trail.Enabled = on end)
+colorSlider(trailMod, Cfg.Trail)
+trailMod:slider("Length", 2, 30, Cfg.Trail.Life, function(v) Cfg.Trail.Life = v end, 1)
+local jumpMod = Cosmetics:module("Jump Effect", function(on) Cfg.JumpFx.Enabled = on end)
+colorSlider(jumpMod, Cfg.JumpFx)
+Cosmetics:module("Headless", function(on) Cfg.Headless.Enabled = on end)
+local skinMod = Cosmetics:module("Skin Changer", function(on) Cfg.Skin.Enabled = on end)
+skinMod:slider("Skin", 1, MR.SkinCount, Cfg.Skin.Preset, function(v) Cfg.Skin.Preset = math.floor(v + 0.5) end, 1, function(v) return MR.skinName(math.floor(v + 0.5)) end)
+local animMod = Cosmetics:module("Animation Changer", function(on) Cfg.Anim.Enabled = on end)
+animMod:slider("Pack", 1, MR.PackCount, Cfg.Anim.Pack, function(v) Cfg.Anim.Pack = math.floor(v + 0.5) end, 1, function(v) return MR.packName(math.floor(v + 0.5)) end)
+
+local skyMod = World:module("Custom Sky", function(on) Cfg.Sky.Enabled = on end)
+skyMod:slider("Sky", 1, MR.SkyCount, Cfg.Sky.Preset, function(v) Cfg.Sky.Preset = math.floor(v + 0.5) end, 1, function(v) return MR.skyName(math.floor(v + 0.5)) end)
+
+local mus
+mus = MusicWin:module("Music Player", function(on)
+    Cfg.Music.Enabled = on
+    if on then
+        MR.Music.scan()
+        if not MR.Music.play(Cfg.Music.Track) then
+            Cfg.Music.Enabled = false
+            mus.set(false, true)
+        end
+    else
+        MR.Music.stop()
+    end
+end)
+mus:slider("Volume", 0, 100, Cfg.Music.Volume, function(v) Cfg.Music.Volume = v end, 5)
+mus:toggle("Loop", Cfg.Music.Loop, function(v) Cfg.Music.Loop = v end)
+mus:toggle("Sky reacts to music", Cfg.Music.Sky, function(v) Cfg.Music.Sky = v end)
+mus:toggle("Show lyrics", Cfg.Music.Lyrics, function(v) Cfg.Music.Lyrics = v end)
+mus:button("Next track", function()
+    local m = MR.Music
+    if #m.files == 0 then m.scan() end
+    if #m.files == 0 then
+        MR.Notify("Music", "put mp3 files in MonkeyRush/music", "alert")
+        return
+    end
+    Cfg.Music.Track = Cfg.Music.Track % #m.files + 1
+    MR.Notify("Music", MR.trackName(Cfg.Music.Track), "info")
+    if Cfg.Music.Enabled then m.play(Cfg.Music.Track) end
+end)
+mus:button("Rescan files", function()
+    local m = MR.Music
+    m.scan()
+    if Cfg.Music.Track > #m.files then Cfg.Music.Track = 1 end
+    MR.Notify("Music", #m.files .. " files found", "info")
+end)
+
 Misc:module("Anti AFK", function(on) Cfg.AntiAFK.Enabled = on end)
 
 for _, m in ipairs(UI.mods) do UI.optBind(m) end
 
-for _, w in ipairs({Combat, Visuals, Movement, Misc, World}) do w:sort() end
+for _, w in ipairs({Combat, Visuals, Movement, Misc, World, Cosmetics, MusicWin}) do w:sort() end
 
 local panel = MR.new("Frame", {Name = "GUICategory", Size = UDim2.fromOffset(W, 0), AutomaticSize = Enum.AutomaticSize.Y, Position = UDim2.fromOffset(6, 60), BackgroundColor3 = C.main, BorderSizePixel = 0, ClipsDescendants = true, Active = true}, UI.click)
 MR.new("UICorner", {CornerRadius = UDim.new(0, 5)}, panel)
@@ -105,7 +149,7 @@ local function plainRow(text, order)
     return btn
 end
 
-for i, def in ipairs({{"Combat", Combat}, {"Visuals", Visuals}, {"Movement", Movement}, {"World", World}, {"Misc", Misc}}) do
+for i, def in ipairs({{"Combat", Combat}, {"Visuals", Visuals}, {"Movement", Movement}, {"World", World}, {"Cosmetics", Cosmetics}, {"Music", MusicWin}, {"Misc", Misc}}) do
     local btn = plainRow(def[1], i)
     local enabled, hovered = true, false
     local ah = MR.new("Frame", {Size = UDim2.fromOffset(10, 10), Position = UDim2.new(1, -20, 0.5, -5), BackgroundTransparency = 1}, btn)
@@ -191,8 +235,24 @@ end, "search")
 
 local starGui = MR.new("ScreenGui", {Name = "MonkeyToggle", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 101, Enabled = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, MR.guiParent())
 MR.J:add(starGui)
-local star = MR.new("ImageButton", {Size = UDim2.fromOffset(32, 32), Position = UDim2.new(1, -40, 0, 6), BackgroundColor3 = C.main, Image = "rbxassetid://181111321", ImageColor3 = C.white, AutoButtonColor = false}, starGui)
-MR.new("UICorner", {CornerRadius = UDim.new(0, 6)}, star)
+local star = MR.new("TextButton", {Size = UDim2.fromOffset(40, 40), Position = UDim2.new(1, -48, 0, 8), BackgroundColor3 = Color3.new(0, 0, 0), Text = "", AutoButtonColor = false}, starGui)
+MR.new("UICorner", {CornerRadius = UDim.new(0, 8)}, star)
+local fallback = MR.new("Frame", {Size = UDim2.fromOffset(28, 28), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1}, star)
+local function edge(a, b)
+    local d = b - a
+    MR.new("Frame", {Size = UDim2.fromOffset(d.Magnitude, 2.5), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset((a.X + b.X) / 2, (a.Y + b.Y) / 2), Rotation = math.deg(math.atan2(d.Y, d.X)), BackgroundColor3 = C.white, BorderSizePixel = 0}, fallback)
+end
+for _, base in ipairs({-90, 90}) do
+    local pts = {}
+    for k = 0, 2 do
+        local ang = math.rad(base + k * 120)
+        pts[k + 1] = Vector2.new(14 + 12.5 * math.cos(ang), 14 + 12.5 * math.sin(ang))
+    end
+    edge(pts[1], pts[2])
+    edge(pts[2], pts[3])
+    edge(pts[3], pts[1])
+end
+Img.slot("toggle", star, {Size = UDim2.fromScale(0.9, 0.9), Position = UDim2.fromScale(0.05, 0.05)}, {fallback})
 local starStroke = MR.new("UIStroke", {Thickness = 1}, star)
 UI.onTheme(function() starStroke.Color = C.accent end)
 
