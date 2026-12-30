@@ -142,7 +142,7 @@ function UI.ring(parent, size, thick, color)
     return f, st
 end
 
-local notifGui = MR.new("ScreenGui", {Name = "MonkeyNotifs", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 200, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, LP:WaitForChild("PlayerGui"))
+local notifGui = MR.new("ScreenGui", {Name = "MonkeyNotifs", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 200, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, MR.guiParent())
 MR.J:add(notifGui)
 local notifRoot = UI.root(notifGui)
 local live = {}

@@ -3,7 +3,7 @@ local LP = MR.LP
 local UI = MR.UI
 local C = UI.C
 
-local hudGui = MR.new("ScreenGui", {Name = "MonkeyHud", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 90, Enabled = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, LP:WaitForChild("PlayerGui"))
+local hudGui = MR.new("ScreenGui", {Name = "MonkeyHud", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 90, Enabled = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, MR.guiParent())
 MR.J:add(hudGui)
 UI.hudGui = hudGui
 UI.hudShown = true

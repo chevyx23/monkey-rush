@@ -29,7 +29,7 @@ MR.Caps = {
 MR.Cfg = {
     Debug = false,
     Aura = {Enabled = false, Rate = 0.04, MinRate = 0.02, MaxRate = 0.12, AutoRate = true, Headshot = true, Range = 0, WeaponRange = true, LOS = false, Spread = true, UseTemplate = true, Learn = false},
-    Silent = {Enabled = false, AutoShoot = true, Headshot = true, Range = 0},
+    Silent = {Enabled = false, AutoShoot = true, Headshot = true, Range = 0, Tracer = true},
     Visual = {ESP = false, Tracers = false, NameTags = false},
     Speed = {Enabled = false, Value = 50, Range = 3},
     Fly = {Enabled = false, Speed = 50},
@@ -73,6 +73,27 @@ function MR.log(tag, err)
         MR.Errors[key] = {n = 1, t = os.time()}
         if MR.Cfg.Debug then print("[MonkeyRush] " .. key) end
     end
+end
+
+local guiHome
+function MR.guiParent()
+    if guiHome then return guiHome end
+    if type(gethui) == "function" then
+        local ok, h = pcall(gethui)
+        if ok and typeof(h) == "Instance" then
+            guiHome = h
+            return h
+        end
+    end
+    local ok, cg = pcall(function()
+        local c = game:GetService("CoreGui")
+        local f = Instance.new("Folder")
+        f.Parent = c
+        f:Destroy()
+        return c
+    end)
+    guiHome = ok and cg or LP:WaitForChild("PlayerGui")
+    return guiHome
 end
 
 function MR.new(class, props, parent)
@@ -666,6 +687,29 @@ end, "aura")
 
 local SC = MR.Cfg.Silent
 
+local beamQueue = {}
+local beamFolder = MR.new("Folder", {Name = "MonkeyBeams"}, workspace)
+MR.J:add(beamFolder)
+
+local function drawBeam(o, pos, color)
+    local len = (pos - o).Magnitude
+    if len < 0.5 then return end
+    local p = MR.new("Part", {Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Color = color, Transparency = 0.1, Size = Vector3.new(0.14, 0.14, len), CFrame = CFrame.lookAt(o, pos) * CFrame.new(0, 0, -len / 2)}, beamFolder)
+    S.TweenService:Create(p, TweenInfo.new(0.2, Enum.EasingStyle.Linear), {Transparency = 1}):Play()
+    task.delay(0.22, function() p:Destroy() end)
+end
+
+MR.bind(S.RunService.RenderStepped, function()
+    local n = #beamQueue
+    if n == 0 then return end
+    local q = beamQueue
+    beamQueue = {}
+    for i = 1, n do
+        local b = q[i]
+        drawBeam(b[1], b[2], b[3])
+    end
+end, "beams")
+
 local function redirect(remote, ...)
     local tgt = A.SilentTarget
     if not tgt or remote ~= A.SilentRemote then return end
@@ -691,6 +735,9 @@ local function redirect(remote, ...)
             lp[3] = dir
             lp[4] = CFrame.new(o, o + dir)
             lp[5] = pos
+            if SC.Tracer and #beamQueue < 30 then
+                beamQueue[#beamQueue + 1] = {o, pos, typeof(lp[2]) == "BrickColor" and lp[2].Color or Color3.fromRGB(0, 255, 255)}
+            end
         end
     end
 end
@@ -1078,7 +1125,7 @@ local S, LP = MR.S, MR.LP
 local V = MR.Cfg.Visual
 
 local highlights, tags, lines = {}, {}, {}
-local tracerGui = MR.new("ScreenGui", {Name = "MonkeyTracers", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 5, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, LP:WaitForChild("PlayerGui"))
+local tracerGui = MR.new("ScreenGui", {Name = "MonkeyTracers", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 50, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, MR.guiParent())
 MR.J:add(tracerGui)
 
 local palette = {
@@ -1333,7 +1380,7 @@ function UI.ring(parent, size, thick, color)
     return f, st
 end
 
-local notifGui = MR.new("ScreenGui", {Name = "MonkeyNotifs", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 200, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, LP:WaitForChild("PlayerGui"))
+local notifGui = MR.new("ScreenGui", {Name = "MonkeyNotifs", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 200, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, MR.guiParent())
 MR.J:add(notifGui)
 local notifRoot = UI.root(notifGui)
 local live = {}
@@ -1481,7 +1528,7 @@ local blur = MR.new("BlurEffect", {Size = 0}, S.Lighting)
 MR.J:add(blur)
 MR.Blur = blur
 
-local gui = MR.new("ScreenGui", {Name = "MonkeyLoad", IgnoreGuiInset = true, ResetOnSpawn = false, DisplayOrder = 300, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, LP:WaitForChild("PlayerGui"))
+local gui = MR.new("ScreenGui", {Name = "MonkeyLoad", IgnoreGuiInset = true, ResetOnSpawn = false, DisplayOrder = 300, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, MR.guiParent())
 MR.J:add(gui)
 local bg = MR.new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(0, 0, 0), BorderSizePixel = 0}, gui)
 
@@ -1607,7 +1654,7 @@ local WIDTH, HEAD, ROW, MAXH = 220, 41, 40, 601
 
 UI.WIDTH, UI.ROW = WIDTH, ROW
 
-local gui = MR.new("ScreenGui", {Name = "MonkeyRush", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 100, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Enabled = false}, LP:WaitForChild("PlayerGui"))
+local gui = MR.new("ScreenGui", {Name = "MonkeyRush", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 100, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Enabled = false}, MR.guiParent())
 MR.J:add(gui)
 local click = UI.root(gui)
 UI.gui, UI.click = gui, click
@@ -1959,7 +2006,7 @@ local LP = MR.LP
 local UI = MR.UI
 local C = UI.C
 
-local hudGui = MR.new("ScreenGui", {Name = "MonkeyHud", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 90, Enabled = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, LP:WaitForChild("PlayerGui"))
+local hudGui = MR.new("ScreenGui", {Name = "MonkeyHud", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 90, Enabled = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, MR.guiParent())
 MR.J:add(hudGui)
 UI.hudGui = hudGui
 UI.hudShown = true
@@ -2060,6 +2107,7 @@ silent = Combat:module("Silent Aim", function(on)
     Cfg.Silent.Enabled = on
 end)
 silent:toggle("Auto shoot", Cfg.Silent.AutoShoot, function(v) Cfg.Silent.AutoShoot = v end)
+silent:toggle("Bullet tracer", Cfg.Silent.Tracer, function(v) Cfg.Silent.Tracer = v end)
 silent:toggle("Headshot", Cfg.Silent.Headshot, function(v) Cfg.Silent.Headshot = v end)
 silent:slider("Range", 0, 2000, Cfg.Silent.Range, function(v) Cfg.Silent.Range = v end, 10, function(v) return v == 0 and "unlimited" or tostring(v) end)
 
@@ -2202,7 +2250,7 @@ MR.bind(search:GetPropertyChangedSignal("Text"), function()
     end
 end, "search")
 
-local starGui = MR.new("ScreenGui", {Name = "MonkeyToggle", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 101, Enabled = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, LP:WaitForChild("PlayerGui"))
+local starGui = MR.new("ScreenGui", {Name = "MonkeyToggle", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 101, Enabled = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, MR.guiParent())
 MR.J:add(starGui)
 local star = MR.new("ImageButton", {Size = UDim2.fromOffset(32, 32), Position = UDim2.new(1, -40, 0, 6), BackgroundColor3 = C.main, Image = "rbxassetid://181111321", ImageColor3 = C.white, AutoButtonColor = false}, starGui)
 MR.new("UICorner", {CornerRadius = UDim.new(0, 6)}, star)

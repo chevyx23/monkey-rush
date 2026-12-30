@@ -258,6 +258,29 @@ end, "aura")
 
 local SC = MR.Cfg.Silent
 
+local beamQueue = {}
+local beamFolder = MR.new("Folder", {Name = "MonkeyBeams"}, workspace)
+MR.J:add(beamFolder)
+
+local function drawBeam(o, pos, color)
+    local len = (pos - o).Magnitude
+    if len < 0.5 then return end
+    local p = MR.new("Part", {Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Color = color, Transparency = 0.1, Size = Vector3.new(0.14, 0.14, len), CFrame = CFrame.lookAt(o, pos) * CFrame.new(0, 0, -len / 2)}, beamFolder)
+    S.TweenService:Create(p, TweenInfo.new(0.2, Enum.EasingStyle.Linear), {Transparency = 1}):Play()
+    task.delay(0.22, function() p:Destroy() end)
+end
+
+MR.bind(S.RunService.RenderStepped, function()
+    local n = #beamQueue
+    if n == 0 then return end
+    local q = beamQueue
+    beamQueue = {}
+    for i = 1, n do
+        local b = q[i]
+        drawBeam(b[1], b[2], b[3])
+    end
+end, "beams")
+
 local function redirect(remote, ...)
     local tgt = A.SilentTarget
     if not tgt or remote ~= A.SilentRemote then return end
@@ -283,6 +306,9 @@ local function redirect(remote, ...)
             lp[3] = dir
             lp[4] = CFrame.new(o, o + dir)
             lp[5] = pos
+            if SC.Tracer and #beamQueue < 30 then
+                beamQueue[#beamQueue + 1] = {o, pos, typeof(lp[2]) == "BrickColor" and lp[2].Color or Color3.fromRGB(0, 255, 255)}
+            end
         end
     end
 end

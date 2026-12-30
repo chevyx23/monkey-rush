@@ -19,7 +19,7 @@ MR.Caps = {
 MR.Cfg = {
     Debug = false,
     Aura = {Enabled = false, Rate = 0.04, MinRate = 0.02, MaxRate = 0.12, AutoRate = true, Headshot = true, Range = 0, WeaponRange = true, LOS = false, Spread = true, UseTemplate = true, Learn = false},
-    Silent = {Enabled = false, AutoShoot = true, Headshot = true, Range = 0},
+    Silent = {Enabled = false, AutoShoot = true, Headshot = true, Range = 0, Tracer = true},
     Visual = {ESP = false, Tracers = false, NameTags = false},
     Speed = {Enabled = false, Value = 50, Range = 3},
     Fly = {Enabled = false, Speed = 50},
@@ -63,6 +63,27 @@ function MR.log(tag, err)
         MR.Errors[key] = {n = 1, t = os.time()}
         if MR.Cfg.Debug then print("[MonkeyRush] " .. key) end
     end
+end
+
+local guiHome
+function MR.guiParent()
+    if guiHome then return guiHome end
+    if type(gethui) == "function" then
+        local ok, h = pcall(gethui)
+        if ok and typeof(h) == "Instance" then
+            guiHome = h
+            return h
+        end
+    end
+    local ok, cg = pcall(function()
+        local c = game:GetService("CoreGui")
+        local f = Instance.new("Folder")
+        f.Parent = c
+        f:Destroy()
+        return c
+    end)
+    guiHome = ok and cg or LP:WaitForChild("PlayerGui")
+    return guiHome
 end
 
 function MR.new(class, props, parent)

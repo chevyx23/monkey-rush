@@ -8,7 +8,7 @@ local WIDTH, HEAD, ROW, MAXH = 220, 41, 40, 601
 
 UI.WIDTH, UI.ROW = WIDTH, ROW
 
-local gui = MR.new("ScreenGui", {Name = "MonkeyRush", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 100, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Enabled = false}, LP:WaitForChild("PlayerGui"))
+local gui = MR.new("ScreenGui", {Name = "MonkeyRush", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 100, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Enabled = false}, MR.guiParent())
 MR.J:add(gui)
 local click = UI.root(gui)
 UI.gui, UI.click = gui, click

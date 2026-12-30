@@ -8,7 +8,7 @@ local blur = MR.new("BlurEffect", {Size = 0}, S.Lighting)
 MR.J:add(blur)
 MR.Blur = blur
 
-local gui = MR.new("ScreenGui", {Name = "MonkeyLoad", IgnoreGuiInset = true, ResetOnSpawn = false, DisplayOrder = 300, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, LP:WaitForChild("PlayerGui"))
+local gui = MR.new("ScreenGui", {Name = "MonkeyLoad", IgnoreGuiInset = true, ResetOnSpawn = false, DisplayOrder = 300, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, MR.guiParent())
 MR.J:add(gui)
 local bg = MR.new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(0, 0, 0), BorderSizePixel = 0}, gui)
 
