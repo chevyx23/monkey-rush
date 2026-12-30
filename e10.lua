@@ -127,4 +127,40 @@ function UI.optButton(mod, name, bcb)
     mod.addOpt(r)
 end
 
+function UI.optBind(mod)
+    local r = MR.new("Frame", {Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = C.opt, BorderSizePixel = 0}, nil)
+    MR.new("TextLabel", {Size = UDim2.new(0.5, -10, 1, 0), Position = UDim2.fromOffset(10, 0), BackgroundTransparency = 1, Text = "Bind", TextColor3 = C.dim, Font = FONT, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left}, r)
+    local btn = MR.new("TextButton", {Size = UDim2.fromOffset(90, 22), Position = UDim2.new(1, -100, 0, 6), BackgroundColor3 = C.track, BorderSizePixel = 0, Text = "None", TextColor3 = C.dim, Font = FONT, TextSize = 12, AutoButtonColor = false}, r)
+    MR.new("UICorner", {CornerRadius = UDim.new(0, 4)}, btn)
+    local api = {}
+    function api.setKey(k)
+        mod.key = k
+        btn.Text = k and k.Name or "None"
+    end
+    MR.bind(btn.MouseButton1Click, function()
+        UI.binding = api
+        btn.Text = "..."
+    end, "bind")
+    mod.addOpt(r)
+    return api
+end
+
+MR.bind(UIS.InputBegan, function(input, processed)
+    if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+    local b = UI.binding
+    if b then
+        UI.binding = nil
+        if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.Backspace then
+            b.setKey(nil)
+        else
+            b.setKey(input.KeyCode)
+        end
+        return
+    end
+    if processed then return end
+    for _, m in ipairs(UI.mods) do
+        if m.key == input.KeyCode then m.set(not m.enabled) end
+    end
+end, "keybind")
+
 return "e10"

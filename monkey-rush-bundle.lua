@@ -28,10 +28,10 @@ MR.Caps = {
 }
 MR.Cfg = {
     Debug = false,
-    Aura = {Enabled = false, Rate = 0.04, MinRate = 0.02, MaxRate = 0.12, AutoRate = true, Headshot = true, Range = 0, WeaponRange = true, LOS = true, UseTemplate = true, Learn = false},
+    Aura = {Enabled = false, Rate = 0, MinRate = 0, MaxRate = 0.12, AutoRate = false, Targets = 3, Headshot = true, Range = 0, WeaponRange = true, LOS = true, UseTemplate = true, Learn = false},
     Bring = {Enabled = false, Distance = 12, Reach = 100},
     Visual = {ESP = false, Tracers = false, NameTags = false},
-    Speed = {Enabled = false, Value = 50, Range = 12},
+    Speed = {Enabled = false, Value = 50, Range = 3},
     Fly = {Enabled = false, Speed = 50},
     NoClip = {Enabled = false}
 }
@@ -680,7 +680,7 @@ function A.fireMelee(tool, model, hum, part)
     end
 end
 
-function A.pick(tool, gun, o)
+function A.pick(tool, gun, o, count)
     local limit = Cfg.Range > 0 and Cfg.Range or math.huge
     if gun and Cfg.WeaponRange then
         local r = tool:GetAttribute("Range")
@@ -695,21 +695,21 @@ function A.pick(tool, gun, o)
             if d <= limit then cands[#cands + 1] = {model = model, hum = hum, part = part, d = d} end
         end
     end
-    if #cands == 0 then return nil end
-    if not gun or not Cfg.LOS then
-        local best = cands[1]
-        for i = 2, #cands do
-            if cands[i].d < best.d then best = cands[i] end
-        end
-        return best
-    end
     table.sort(cands, function(a, b) return a.d < b.d end)
+    local out = {}
+    local needLos = gun and Cfg.LOS
     local tests = 0
     for _, c in ipairs(cands) do
-        tests = tests + 1
-        if tests > 6 then return nil end
-        if MR.Rays.clear(o, c.part.Position) then return c end
+        if #out >= count then break end
+        if needLos then
+            tests = tests + 1
+            if tests > 12 then break end
+            if MR.Rays.clear(o, c.part.Position) then out[#out + 1] = c end
+        else
+            out[#out + 1] = c
+        end
     end
+    return out
 end
 
 local fireCount, lastCheck, curRate = 0, os.clock(), Cfg.Rate
@@ -742,14 +742,15 @@ end, function()
     local gun = isGun(tool)
     local root = MR.rootOf(char)
     local o = gun and origin(tool, root and root.Position or Vector3.zero) or (root and root.Position or Vector3.zero)
-    local t = A.pick(tool, gun, o)
-    if not t then return end
-    if gun then
-        A.fireGun(tool, t.hum, t.part.Position)
-    else
-        A.fireMelee(tool, t.model, t.hum, t.part)
+    local list = A.pick(tool, gun, o, math.max(1, math.floor(Cfg.Targets)))
+    for _, t in ipairs(list) do
+        if gun then
+            A.fireGun(tool, t.hum, t.part.Position)
+        else
+            A.fireMelee(tool, t.model, t.hum, t.part)
+        end
     end
-    fireCount = fireCount + 1
+    fireCount = fireCount + #list
 end, "aura")
 
 A.onCapture = function(tool, tpl)
@@ -808,7 +809,23 @@ SRC['e05'] = [=====[local MR = ...
 local S, LP = MR.S, MR.LP
 local Speed, Fly, NoClip = MR.Cfg.Speed, MR.Cfg.Fly, MR.Cfg.NoClip
 
-local baseSpeed, boosted, lingerUntil = nil, false, 0
+local baseSpeed, boosted = nil, false
+
+local contact = OverlapParams.new()
+contact.FilterType = Enum.RaycastFilterType.Include
+contact.MaxParts = 1
+
+local function touching(root)
+    local inc = {}
+    for _, m in ipairs(MR.Targets.list()) do inc[#inc + 1] = m end
+    for _, p in ipairs(S.Players:GetPlayers()) do
+        if p ~= LP and p.Character then inc[#inc + 1] = p.Character end
+    end
+    if #inc == 0 then return false end
+    contact.FilterDescendantsInstances = inc
+    local pad = Speed.Range * 2
+    return #workspace:GetPartBoundsInBox(root.CFrame, root.Size + Vector3.new(pad, pad, pad), contact) > 0
+end
 
 local function restoreSpeed()
     local hum = MR.humanoid()
@@ -828,20 +845,7 @@ MR.loop(0.05, function()
     if Speed.Enabled then
         local root = MR.rootOf(char)
         if root then
-            local now = os.clock()
-            local r2 = Speed.Range * Speed.Range
-            local rp = root.Position
-            for _, model in ipairs(MR.Targets.list()) do
-                local part = MR.Targets.root(model)
-                if part then
-                    local d = rp - part.Position
-                    if d:Dot(d) <= r2 then
-                        lingerUntil = now + 0.25
-                        break
-                    end
-                end
-            end
-            active = now < lingerUntil
+            active = touching(root)
         end
     end
     if active then
@@ -951,6 +955,140 @@ end, "fly")
 table.insert(MR.Hooks, stopFly)
 
 return "e05"
+]=====]
+order[#order + 1] = 'e05b'
+SRC['e05b'] = [=====[local MR = ...
+local S, LP = MR.S, MR.LP
+local Cfg = MR.Cfg
+local L = S.Lighting
+
+Cfg.InfJump = {Enabled = false}
+Cfg.HighJump = {Enabled = false, Value = 100}
+Cfg.Fullbright = {Enabled = false}
+Cfg.Time = {Enabled = false, Value = 14}
+Cfg.Gravity = {Enabled = false, Value = 60}
+Cfg.FOV = {Enabled = false, Value = 90}
+Cfg.AntiAFK = {Enabled = false}
+
+MR.bind(S.UserInputService.JumpRequest, function()
+    if not Cfg.InfJump.Enabled then return end
+    local hum = MR.humanoid()
+    if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+end, "infjump")
+
+local jumpSaved
+
+local function jumpRestore()
+    if jumpSaved and jumpSaved.hum.Parent then
+        jumpSaved.hum.JumpPower = jumpSaved.power
+        jumpSaved.hum.JumpHeight = jumpSaved.height
+    end
+    jumpSaved = nil
+end
+
+MR.loop(0.1, function()
+    local hum = MR.humanoid()
+    if not Cfg.HighJump.Enabled or not hum then
+        if jumpSaved then jumpRestore() end
+        return
+    end
+    if jumpSaved and jumpSaved.hum ~= hum then jumpSaved = nil end
+    if not jumpSaved then
+        jumpSaved = {hum = hum, power = hum.JumpPower, height = hum.JumpHeight}
+    end
+    local v = Cfg.HighJump.Value
+    if hum.UseJumpPower then
+        if hum.JumpPower ~= v then hum.JumpPower = v end
+    else
+        local h = v * v / (2 * workspace.Gravity)
+        if hum.JumpHeight ~= h then hum.JumpHeight = h end
+    end
+end, "highjump")
+
+local lightSaved, fbOn, timeOn = nil, false, false
+
+local function saveLight()
+    lightSaved = {Brightness = L.Brightness, ClockTime = L.ClockTime, FogEnd = L.FogEnd, GlobalShadows = L.GlobalShadows, Ambient = L.Ambient, OutdoorAmbient = L.OutdoorAmbient}
+end
+
+local function restoreProps()
+    if not lightSaved then return end
+    L.Brightness = lightSaved.Brightness
+    L.FogEnd = lightSaved.FogEnd
+    L.GlobalShadows = lightSaved.GlobalShadows
+    L.Ambient = lightSaved.Ambient
+    L.OutdoorAmbient = lightSaved.OutdoorAmbient
+end
+
+MR.loop(0.25, function()
+    local fb, tm = Cfg.Fullbright.Enabled, Cfg.Time.Enabled
+    if (fb or tm) and not lightSaved then saveLight() end
+    if fb then
+        L.Brightness = 2
+        L.FogEnd = 1000000
+        L.GlobalShadows = false
+        L.Ambient = Color3.fromRGB(178, 178, 178)
+        L.OutdoorAmbient = Color3.fromRGB(178, 178, 178)
+        fbOn = true
+    elseif fbOn then
+        restoreProps()
+        fbOn = false
+    end
+    if tm then
+        L.ClockTime = Cfg.Time.Value
+        timeOn = true
+    elseif timeOn then
+        if lightSaved then L.ClockTime = lightSaved.ClockTime end
+        timeOn = false
+    end
+    if not fbOn and not timeOn then lightSaved = nil end
+end, "light")
+
+local gravSaved
+
+MR.loop(0.25, function()
+    if Cfg.Gravity.Enabled then
+        if not gravSaved then gravSaved = workspace.Gravity end
+        if workspace.Gravity ~= Cfg.Gravity.Value then workspace.Gravity = Cfg.Gravity.Value end
+    elseif gravSaved then
+        workspace.Gravity = gravSaved
+        gravSaved = nil
+    end
+end, "gravity")
+
+local fovSaved
+
+MR.bind(S.RunService.RenderStepped, function()
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    if Cfg.FOV.Enabled then
+        if not fovSaved then fovSaved = cam.FieldOfView end
+        if cam.FieldOfView ~= Cfg.FOV.Value then cam.FieldOfView = Cfg.FOV.Value end
+    elseif fovSaved then
+        cam.FieldOfView = fovSaved
+        fovSaved = nil
+    end
+end, "fov")
+
+local okVU, VU = pcall(function() return game:GetService("VirtualUser") end)
+if okVU and VU then
+    MR.bind(LP.Idled, function()
+        if not Cfg.AntiAFK.Enabled then return end
+        VU:CaptureController()
+        VU:ClickButton2(Vector2.new())
+    end, "antiafk")
+end
+
+table.insert(MR.Hooks, function()
+    restoreProps()
+    if timeOn and lightSaved then L.ClockTime = lightSaved.ClockTime end
+    if gravSaved then workspace.Gravity = gravSaved end
+    jumpRestore()
+    local cam = workspace.CurrentCamera
+    if fovSaved and cam then cam.FieldOfView = fovSaved end
+end)
+
+return "e05b"
 ]=====]
 order[#order + 1] = 'e06'
 SRC['e06'] = [=====[local MR = ...
@@ -1092,7 +1230,7 @@ local C = {
     shade = rgb(10, 10, 10)
 }
 
-local UI = {C = C, themed = {}, roots = {}, scaleHooks = {}, windows = {}, rows = {}}
+local UI = {C = C, themed = {}, roots = {}, scaleHooks = {}, windows = {}, rows = {}, mods = {}}
 UI.font = Enum.Font.Arial
 UI.semi = Enum.Font.ArialBold
 UI.hue = (4 + 129 / 255) / 6
@@ -1442,7 +1580,7 @@ task.spawn(function()
     fade(sub, 1, 0.25)
     task.wait(0.3)
     if not alive() then return end
-    title.Text = "powered by grok 4.7"
+    title.Text = "powered by opus 5.5"
     fade(title, 0, 0.3)
     task.wait(0.15)
     status.Text = "loading modules..."
@@ -1600,6 +1738,7 @@ function UI.window(name, x, y)
         Win.mods[#Win.mods + 1] = {name = label, holder = holder}
 
         local mod = {enabled = false, open = false, n = 0, body = children}
+        UI.mods[#UI.mods + 1] = mod
         local hovered, dotsHover = false, false
 
         local function paint()
@@ -1794,6 +1933,42 @@ function UI.optButton(mod, name, bcb)
     mod.addOpt(r)
 end
 
+function UI.optBind(mod)
+    local r = MR.new("Frame", {Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = C.opt, BorderSizePixel = 0}, nil)
+    MR.new("TextLabel", {Size = UDim2.new(0.5, -10, 1, 0), Position = UDim2.fromOffset(10, 0), BackgroundTransparency = 1, Text = "Bind", TextColor3 = C.dim, Font = FONT, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left}, r)
+    local btn = MR.new("TextButton", {Size = UDim2.fromOffset(90, 22), Position = UDim2.new(1, -100, 0, 6), BackgroundColor3 = C.track, BorderSizePixel = 0, Text = "None", TextColor3 = C.dim, Font = FONT, TextSize = 12, AutoButtonColor = false}, r)
+    MR.new("UICorner", {CornerRadius = UDim.new(0, 4)}, btn)
+    local api = {}
+    function api.setKey(k)
+        mod.key = k
+        btn.Text = k and k.Name or "None"
+    end
+    MR.bind(btn.MouseButton1Click, function()
+        UI.binding = api
+        btn.Text = "..."
+    end, "bind")
+    mod.addOpt(r)
+    return api
+end
+
+MR.bind(UIS.InputBegan, function(input, processed)
+    if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+    local b = UI.binding
+    if b then
+        UI.binding = nil
+        if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.Backspace then
+            b.setKey(nil)
+        else
+            b.setKey(input.KeyCode)
+        end
+        return
+    end
+    if processed then return end
+    for _, m in ipairs(UI.mods) do
+        if m.key == input.KeyCode then m.set(not m.enabled) end
+    end
+end, "keybind")
+
 return "e10"
 ]=====]
 order[#order + 1] = 'e11'
@@ -1871,9 +2046,11 @@ local Combat = UI.window("Combat", 236, 60)
 local Visuals = UI.window("Visuals", 468, 60)
 local Movement = UI.window("Movement", 700, 60)
 local Misc = UI.window("Misc", 932, 60)
+local World = UI.window("World", 1164, 60)
 
 local aura = Combat:module("Aura", function(on) Cfg.Aura.Enabled = on end)
-aura:slider("Fire rate", 20, 150, math.floor(Cfg.Aura.Rate * 1000 + 0.5), function(v) Cfg.Aura.Rate = v / 1000 end, 1, function(v) return v .. " ms" end)
+aura:slider("Fire rate", 0, 150, math.floor(Cfg.Aura.Rate * 1000 + 0.5), function(v) Cfg.Aura.Rate = v / 1000 end, 1, function(v) return v == 0 and "max" or v .. " ms" end)
+aura:slider("Targets per tick", 1, 6, Cfg.Aura.Targets, function(v) Cfg.Aura.Targets = math.floor(v) end)
 aura:slider("Range", 0, 2000, Cfg.Aura.Range, function(v) Cfg.Aura.Range = v end, 10, function(v) return v == 0 and "unlimited" or tostring(v) end)
 aura:toggle("Headshot", Cfg.Aura.Headshot, function(v) Cfg.Aura.Headshot = v end)
 aura:toggle("Auto rate", Cfg.Aura.AutoRate, function(v) Cfg.Aura.AutoRate = v end)
@@ -1900,20 +2077,39 @@ bring:slider("Reach", 20, 300, Cfg.Bring.Reach, function(v) Cfg.Bring.Reach = v 
 Visuals:module("ESP", function(on) Cfg.Visual.ESP = on end)
 Visuals:module("Tracers", function(on) Cfg.Visual.Tracers = on end)
 Visuals:module("NameTags", function(on) Cfg.Visual.NameTags = on end)
+local fov = Visuals:module("FOV", function(on) Cfg.FOV.Enabled = on end)
+fov:slider("Field of view", 30, 120, Cfg.FOV.Value, function(v) Cfg.FOV.Value = v end)
 
 local speed = Movement:module("Speed", function(on) Cfg.Speed.Enabled = on end)
 speed:slider("Speed", 16, 120, Cfg.Speed.Value, function(v) Cfg.Speed.Value = v end)
-speed:slider("Trigger range", 4, 60, Cfg.Speed.Range, function(v) Cfg.Speed.Range = v end)
+speed:slider("Contact range", 1, 20, Cfg.Speed.Range, function(v) Cfg.Speed.Range = v end)
 local fly = Movement:module("Fly", function(on) Cfg.Fly.Enabled = on end)
 fly:slider("Speed", 10, 150, Cfg.Fly.Speed, function(v) Cfg.Fly.Speed = v end)
 Movement:module("No Clip", function(on) Cfg.NoClip.Enabled = on end)
+Movement:module("Infinite Jump", function(on) Cfg.InfJump.Enabled = on end)
+local hj = Movement:module("High Jump", function(on) Cfg.HighJump.Enabled = on end)
+hj:slider("Power", 50, 250, Cfg.HighJump.Value, function(v) Cfg.HighJump.Value = v end, 5)
+
+World:module("Fullbright", function(on) Cfg.Fullbright.Enabled = on end)
+local tm = World:module("Time", function(on) Cfg.Time.Enabled = on end)
+tm:slider("Clock time", 0, 24, Cfg.Time.Value, function(v) Cfg.Time.Value = v end, 0.5, function(v) return string.format("%.1f", v) end)
+local grav = World:module("Gravity", function(on) Cfg.Gravity.Enabled = on end)
+grav:slider("Gravity", 10, 300, Cfg.Gravity.Value, function(v) Cfg.Gravity.Value = v end, 5)
 
 local diag = Misc:module("Diagnostics", function(on) Cfg.Debug = on end, true)
 diag:button("Copy report", function()
     MR.Notify("Diagnostics", "saved to " .. A.dump(), "info")
 end)
 
-for _, w in ipairs({Combat, Visuals, Movement, Misc}) do w:sort() end
+Misc:module("Anti AFK", function(on) Cfg.AntiAFK.Enabled = on end)
+
+for _, m in ipairs(UI.mods) do UI.optBind(m) end
+
+Misc:action("Rejoin", function()
+    pcall(function() game:GetService("TeleportService"):Teleport(game.PlaceId, LP) end)
+end)
+
+for _, w in ipairs({Combat, Visuals, Movement, Misc, World}) do w:sort() end
 
 local panel = MR.new("Frame", {Name = "GUICategory", Size = UDim2.fromOffset(W, 0), AutomaticSize = Enum.AutomaticSize.Y, Position = UDim2.fromOffset(6, 60), BackgroundColor3 = C.main, BorderSizePixel = 0, ClipsDescendants = true, Active = true}, UI.click)
 MR.new("UICorner", {CornerRadius = UDim.new(0, 5)}, panel)
@@ -1942,7 +2138,7 @@ local function plainRow(text, order)
     return btn
 end
 
-for i, def in ipairs({{"Combat", Combat}, {"Visuals", Visuals}, {"Movement", Movement}, {"Misc", Misc}}) do
+for i, def in ipairs({{"Combat", Combat}, {"Visuals", Visuals}, {"Movement", Movement}, {"World", World}, {"Misc", Misc}}) do
     local btn = plainRow(def[1], i)
     local enabled, hovered = true, false
     local ah = MR.new("Frame", {Size = UDim2.fromOffset(10, 10), Position = UDim2.new(1, -20, 0.5, -5), BackgroundTransparency = 1}, btn)

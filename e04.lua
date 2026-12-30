@@ -164,7 +164,7 @@ function A.fireMelee(tool, model, hum, part)
     end
 end
 
-function A.pick(tool, gun, o)
+function A.pick(tool, gun, o, count)
     local limit = Cfg.Range > 0 and Cfg.Range or math.huge
     if gun and Cfg.WeaponRange then
         local r = tool:GetAttribute("Range")
@@ -179,21 +179,21 @@ function A.pick(tool, gun, o)
             if d <= limit then cands[#cands + 1] = {model = model, hum = hum, part = part, d = d} end
         end
     end
-    if #cands == 0 then return nil end
-    if not gun or not Cfg.LOS then
-        local best = cands[1]
-        for i = 2, #cands do
-            if cands[i].d < best.d then best = cands[i] end
-        end
-        return best
-    end
     table.sort(cands, function(a, b) return a.d < b.d end)
+    local out = {}
+    local needLos = gun and Cfg.LOS
     local tests = 0
     for _, c in ipairs(cands) do
-        tests = tests + 1
-        if tests > 6 then return nil end
-        if MR.Rays.clear(o, c.part.Position) then return c end
+        if #out >= count then break end
+        if needLos then
+            tests = tests + 1
+            if tests > 12 then break end
+            if MR.Rays.clear(o, c.part.Position) then out[#out + 1] = c end
+        else
+            out[#out + 1] = c
+        end
     end
+    return out
 end
 
 local fireCount, lastCheck, curRate = 0, os.clock(), Cfg.Rate
@@ -226,14 +226,15 @@ end, function()
     local gun = isGun(tool)
     local root = MR.rootOf(char)
     local o = gun and origin(tool, root and root.Position or Vector3.zero) or (root and root.Position or Vector3.zero)
-    local t = A.pick(tool, gun, o)
-    if not t then return end
-    if gun then
-        A.fireGun(tool, t.hum, t.part.Position)
-    else
-        A.fireMelee(tool, t.model, t.hum, t.part)
+    local list = A.pick(tool, gun, o, math.max(1, math.floor(Cfg.Targets)))
+    for _, t in ipairs(list) do
+        if gun then
+            A.fireGun(tool, t.hum, t.part.Position)
+        else
+            A.fireMelee(tool, t.model, t.hum, t.part)
+        end
     end
-    fireCount = fireCount + 1
+    fireCount = fireCount + #list
 end, "aura")
 
 A.onCapture = function(tool, tpl)

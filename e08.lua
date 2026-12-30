@@ -89,7 +89,7 @@ task.spawn(function()
     fade(sub, 1, 0.25)
     task.wait(0.3)
     if not alive() then return end
-    title.Text = "powered by grok 4.7"
+    title.Text = "powered by opus 5.5"
     fade(title, 0, 0.3)
     task.wait(0.15)
     status.Text = "loading modules..."

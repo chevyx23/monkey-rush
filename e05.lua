@@ -2,7 +2,23 @@ local MR = ...
 local S, LP = MR.S, MR.LP
 local Speed, Fly, NoClip = MR.Cfg.Speed, MR.Cfg.Fly, MR.Cfg.NoClip
 
-local baseSpeed, boosted, lingerUntil = nil, false, 0
+local baseSpeed, boosted = nil, false
+
+local contact = OverlapParams.new()
+contact.FilterType = Enum.RaycastFilterType.Include
+contact.MaxParts = 1
+
+local function touching(root)
+    local inc = {}
+    for _, m in ipairs(MR.Targets.list()) do inc[#inc + 1] = m end
+    for _, p in ipairs(S.Players:GetPlayers()) do
+        if p ~= LP and p.Character then inc[#inc + 1] = p.Character end
+    end
+    if #inc == 0 then return false end
+    contact.FilterDescendantsInstances = inc
+    local pad = Speed.Range * 2
+    return #workspace:GetPartBoundsInBox(root.CFrame, root.Size + Vector3.new(pad, pad, pad), contact) > 0
+end
 
 local function restoreSpeed()
     local hum = MR.humanoid()
@@ -22,20 +38,7 @@ MR.loop(0.05, function()
     if Speed.Enabled then
         local root = MR.rootOf(char)
         if root then
-            local now = os.clock()
-            local r2 = Speed.Range * Speed.Range
-            local rp = root.Position
-            for _, model in ipairs(MR.Targets.list()) do
-                local part = MR.Targets.root(model)
-                if part then
-                    local d = rp - part.Position
-                    if d:Dot(d) <= r2 then
-                        lingerUntil = now + 0.25
-                        break
-                    end
-                end
-            end
-            active = now < lingerUntil
+            active = touching(root)
         end
     end
     if active then

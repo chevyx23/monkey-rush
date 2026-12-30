@@ -18,10 +18,10 @@ MR.Caps = {
 }
 MR.Cfg = {
     Debug = false,
-    Aura = {Enabled = false, Rate = 0.04, MinRate = 0.02, MaxRate = 0.12, AutoRate = true, Headshot = true, Range = 0, WeaponRange = true, LOS = true, UseTemplate = true, Learn = false},
+    Aura = {Enabled = false, Rate = 0, MinRate = 0, MaxRate = 0.12, AutoRate = false, Targets = 3, Headshot = true, Range = 0, WeaponRange = true, LOS = true, UseTemplate = true, Learn = false},
     Bring = {Enabled = false, Distance = 12, Reach = 100},
     Visual = {ESP = false, Tracers = false, NameTags = false},
-    Speed = {Enabled = false, Value = 50, Range = 12},
+    Speed = {Enabled = false, Value = 50, Range = 3},
     Fly = {Enabled = false, Speed = 50},
     NoClip = {Enabled = false}
 }

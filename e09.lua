@@ -121,6 +121,7 @@ function UI.window(name, x, y)
         Win.mods[#Win.mods + 1] = {name = label, holder = holder}
 
         local mod = {enabled = false, open = false, n = 0, body = children}
+        UI.mods[#UI.mods + 1] = mod
         local hovered, dotsHover = false, false
 
         local function paint()

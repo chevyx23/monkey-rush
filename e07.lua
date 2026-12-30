@@ -21,7 +21,7 @@ local C = {
     shade = rgb(10, 10, 10)
 }
 
-local UI = {C = C, themed = {}, roots = {}, scaleHooks = {}, windows = {}, rows = {}}
+local UI = {C = C, themed = {}, roots = {}, scaleHooks = {}, windows = {}, rows = {}, mods = {}}
 UI.font = Enum.Font.Arial
 UI.semi = Enum.Font.ArialBold
 UI.hue = (4 + 129 / 255) / 6

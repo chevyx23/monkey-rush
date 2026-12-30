@@ -13,9 +13,11 @@ local Combat = UI.window("Combat", 236, 60)
 local Visuals = UI.window("Visuals", 468, 60)
 local Movement = UI.window("Movement", 700, 60)
 local Misc = UI.window("Misc", 932, 60)
+local World = UI.window("World", 1164, 60)
 
 local aura = Combat:module("Aura", function(on) Cfg.Aura.Enabled = on end)
-aura:slider("Fire rate", 20, 150, math.floor(Cfg.Aura.Rate * 1000 + 0.5), function(v) Cfg.Aura.Rate = v / 1000 end, 1, function(v) return v .. " ms" end)
+aura:slider("Fire rate", 0, 150, math.floor(Cfg.Aura.Rate * 1000 + 0.5), function(v) Cfg.Aura.Rate = v / 1000 end, 1, function(v) return v == 0 and "max" or v .. " ms" end)
+aura:slider("Targets per tick", 1, 6, Cfg.Aura.Targets, function(v) Cfg.Aura.Targets = math.floor(v) end)
 aura:slider("Range", 0, 2000, Cfg.Aura.Range, function(v) Cfg.Aura.Range = v end, 10, function(v) return v == 0 and "unlimited" or tostring(v) end)
 aura:toggle("Headshot", Cfg.Aura.Headshot, function(v) Cfg.Aura.Headshot = v end)
 aura:toggle("Auto rate", Cfg.Aura.AutoRate, function(v) Cfg.Aura.AutoRate = v end)
@@ -42,20 +44,39 @@ bring:slider("Reach", 20, 300, Cfg.Bring.Reach, function(v) Cfg.Bring.Reach = v 
 Visuals:module("ESP", function(on) Cfg.Visual.ESP = on end)
 Visuals:module("Tracers", function(on) Cfg.Visual.Tracers = on end)
 Visuals:module("NameTags", function(on) Cfg.Visual.NameTags = on end)
+local fov = Visuals:module("FOV", function(on) Cfg.FOV.Enabled = on end)
+fov:slider("Field of view", 30, 120, Cfg.FOV.Value, function(v) Cfg.FOV.Value = v end)
 
 local speed = Movement:module("Speed", function(on) Cfg.Speed.Enabled = on end)
 speed:slider("Speed", 16, 120, Cfg.Speed.Value, function(v) Cfg.Speed.Value = v end)
-speed:slider("Trigger range", 4, 60, Cfg.Speed.Range, function(v) Cfg.Speed.Range = v end)
+speed:slider("Contact range", 1, 20, Cfg.Speed.Range, function(v) Cfg.Speed.Range = v end)
 local fly = Movement:module("Fly", function(on) Cfg.Fly.Enabled = on end)
 fly:slider("Speed", 10, 150, Cfg.Fly.Speed, function(v) Cfg.Fly.Speed = v end)
 Movement:module("No Clip", function(on) Cfg.NoClip.Enabled = on end)
+Movement:module("Infinite Jump", function(on) Cfg.InfJump.Enabled = on end)
+local hj = Movement:module("High Jump", function(on) Cfg.HighJump.Enabled = on end)
+hj:slider("Power", 50, 250, Cfg.HighJump.Value, function(v) Cfg.HighJump.Value = v end, 5)
+
+World:module("Fullbright", function(on) Cfg.Fullbright.Enabled = on end)
+local tm = World:module("Time", function(on) Cfg.Time.Enabled = on end)
+tm:slider("Clock time", 0, 24, Cfg.Time.Value, function(v) Cfg.Time.Value = v end, 0.5, function(v) return string.format("%.1f", v) end)
+local grav = World:module("Gravity", function(on) Cfg.Gravity.Enabled = on end)
+grav:slider("Gravity", 10, 300, Cfg.Gravity.Value, function(v) Cfg.Gravity.Value = v end, 5)
 
 local diag = Misc:module("Diagnostics", function(on) Cfg.Debug = on end, true)
 diag:button("Copy report", function()
     MR.Notify("Diagnostics", "saved to " .. A.dump(), "info")
 end)
 
-for _, w in ipairs({Combat, Visuals, Movement, Misc}) do w:sort() end
+Misc:module("Anti AFK", function(on) Cfg.AntiAFK.Enabled = on end)
+
+for _, m in ipairs(UI.mods) do UI.optBind(m) end
+
+Misc:action("Rejoin", function()
+    pcall(function() game:GetService("TeleportService"):Teleport(game.PlaceId, LP) end)
+end)
+
+for _, w in ipairs({Combat, Visuals, Movement, Misc, World}) do w:sort() end
 
 local panel = MR.new("Frame", {Name = "GUICategory", Size = UDim2.fromOffset(W, 0), AutomaticSize = Enum.AutomaticSize.Y, Position = UDim2.fromOffset(6, 60), BackgroundColor3 = C.main, BorderSizePixel = 0, ClipsDescendants = true, Active = true}, UI.click)
 MR.new("UICorner", {CornerRadius = UDim.new(0, 5)}, panel)
@@ -84,7 +105,7 @@ local function plainRow(text, order)
     return btn
 end
 
-for i, def in ipairs({{"Combat", Combat}, {"Visuals", Visuals}, {"Movement", Movement}, {"Misc", Misc}}) do
+for i, def in ipairs({{"Combat", Combat}, {"Visuals", Visuals}, {"Movement", Movement}, {"World", World}, {"Misc", Misc}}) do
     local btn = plainRow(def[1], i)
     local enabled, hovered = true, false
     local ah = MR.new("Frame", {Size = UDim2.fromOffset(10, 10), Position = UDim2.new(1, -20, 0.5, -5), BackgroundTransparency = 1}, btn)
