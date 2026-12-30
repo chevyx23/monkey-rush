@@ -8,10 +8,7 @@ local RS = S.RunService
 Cfg.AutoEquip = {Enabled = false}
 Cfg.CamLock = {Enabled = false, Smooth = 35, Range = 0}
 Cfg.FaceTarget = {Enabled = false}
-Cfg.Breadcrumbs = {Enabled = false, Color = 1, Life = 8}
-Cfg.BoxESP = {Enabled = false}
-Cfg.DmgNumbers = {Enabled = false}
-Cfg.BHop = {Enabled = false}
+Cfg.Breadcrumbs = {Enabled = false, Life = 8}
 Cfg.Spin = {Enabled = false, Speed = 10}
 Cfg.SlowFall = {Enabled = false, Speed = 20}
 Cfg.NoFog = {Enabled = false}
@@ -21,14 +18,7 @@ Cfg.NoEffects = {Enabled = false}
 Cfg.Stats = {Enabled = false}
 Cfg.Zoom = {Enabled = false}
 Cfg.FpsUnlock = {Enabled = false}
-Cfg.Glow = {Enabled = false, Color = 1}
-Cfg.Sparkles = {Enabled = false, Color = 1}
-
-local fx = workspace:FindFirstChild("MonkeyFx")
-if not fx then
-    fx = MR.new("Folder", {Name = "MonkeyFx"}, workspace)
-    MR.J:add(fx)
-end
+Cfg.Glow = {Enabled = false}
 
 local function nearest(root, range, needSight)
     local best, bd = nil, math.huge
@@ -106,111 +96,35 @@ MR.bind(RS.Heartbeat, function(dt)
     end
 end, "movefx")
 
-MR.loop(0.05, function()
-    if not Cfg.BHop.Enabled then return end
-    local hum = MR.humanoid()
-    if hum and hum.MoveDirection.Magnitude > 0 and hum.FloorMaterial ~= Enum.Material.Air then
-        hum.Jump = true
-    end
-end, "bhop")
+local crumb = {}
 
-local crumbs = {}
-local lastCrumb
-
-MR.loop(0.1, function()
-    local c = Cfg.Breadcrumbs
-    if not c.Enabled then
-        if #crumbs > 0 then
-            for _, p in ipairs(crumbs) do pcall(function() p:Destroy() end) end
-            crumbs = {}
-        end
-        lastCrumb = nil
-        return
+local function killCrumb()
+    for _, o in ipairs({crumb.trail, crumb.a0, crumb.a1}) do
+        if o then pcall(function() o:Destroy() end) end
     end
-    local hum, char = MR.humanoid()
-    local root = hum and MR.rootOf(char)
-    if not root then return end
-    local drop = hum.RigType == Enum.HumanoidRigType.R6 and 2.6 or (hum.HipHeight + root.Size.Y / 2 - 0.2)
-    local pos = root.Position - Vector3.new(0, drop, 0)
-    if lastCrumb and (pos - lastCrumb).Magnitude < 2.5 then return end
-    lastCrumb = pos
-    local p = MR.new("Part", {Shape = Enum.PartType.Ball, Size = Vector3.new(0.6, 0.6, 0.6), Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Color = MR.palette(c.Color), Transparency = 0.1, Position = pos}, fx)
-    crumbs[#crumbs + 1] = p
-    TS:Create(p, TweenInfo.new(c.Life, Enum.EasingStyle.Linear), {Transparency = 1, Size = Vector3.new(0.2, 0.2, 0.2)}):Play()
-    task.delay(c.Life + 0.1, function()
-        local i = table.find(crumbs, p)
-        if i then table.remove(crumbs, i) end
-        p:Destroy()
-    end)
-    while #crumbs > 150 do
-        local old = table.remove(crumbs, 1)
-        old:Destroy()
-    end
-end, "breadcrumbs")
-
-local boxes = setmetatable({}, {__mode = "k"})
-
-local function clearBoxes()
-    for m, b in pairs(boxes) do
-        pcall(function() b:Destroy() end)
-        boxes[m] = nil
-    end
+    crumb = {}
 end
 
 MR.loop(0.25, function()
-    if not Cfg.BoxESP.Enabled then
-        if next(boxes) then clearBoxes() end
+    local c = Cfg.Breadcrumbs
+    local hum, char = MR.humanoid()
+    local root = char and MR.rootOf(char)
+    if not c.Enabled or not root then
+        if crumb.trail then killCrumb() end
         return
     end
-    local n = 0
-    for _, m in ipairs(MR.Targets.list()) do
-        n = n + 1
-        if n > 60 then break end
-        local b = boxes[m]
-        if not b or not b.Parent then
-            local root = MR.Targets.root(m)
-            if root then
-                boxes[m] = MR.new("BoxHandleAdornment", {Adornee = root, Size = m:GetExtentsSize(), AlwaysOnTop = true, ZIndex = 1, Transparency = 0.65, Color3 = MR.Targets.isNamedBoss(m) and Color3.fromRGB(180, 60, 255) or Color3.fromRGB(255, 60, 60)}, m)
-            end
-        end
+    if crumb.trail and (not crumb.trail.Parent or crumb.root ~= root) then killCrumb() end
+    if not crumb.trail then
+        local drop = hum.RigType == Enum.HumanoidRigType.R6 and 3 or (hum.HipHeight + root.Size.Y / 2)
+        local a0 = MR.new("Attachment", {Name = "MonkeyCrumb0", Position = Vector3.new(0, -(drop - 0.5), 0)}, root)
+        local a1 = MR.new("Attachment", {Name = "MonkeyCrumb1", Position = Vector3.new(0, -(drop - 0.05), 0)}, root)
+        local tr = MR.new("Trail", {Attachment0 = a0, Attachment1 = a1, LightEmission = 1, MinLength = 0.05, FaceCamera = true, Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1)})}, root)
+        crumb = {trail = tr, a0 = a0, a1 = a1, root = root}
     end
-end, "boxesp")
-
-local lastHp = setmetatable({}, {__mode = "k"})
-local active = 0
-
-local function abbr(n)
-    if n >= 1e6 then return string.format("%.1fM", n / 1e6) end
-    if n >= 1e3 then return string.format("%.1fK", n / 1e3) end
-    return tostring(math.floor(n))
-end
-
-local function popup(part, amount)
-    if active >= 25 then return end
-    active = active + 1
-    local bb = MR.new("BillboardGui", {Size = UDim2.fromOffset(100, 30), StudsOffset = Vector3.new(math.random(-10, 10) / 10, 2, 0), AlwaysOnTop = true, Adornee = part}, part)
-    local lbl = MR.new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = abbr(amount), TextColor3 = Color3.fromRGB(255, 220, 80), Font = Enum.Font.GothamBold, TextSize = 20, TextStrokeTransparency = 0.3}, bb)
-    TS:Create(bb, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {StudsOffset = bb.StudsOffset + Vector3.new(0, 3, 0)}):Play()
-    TS:Create(lbl, TweenInfo.new(0.8, Enum.EasingStyle.Linear), {TextTransparency = 1, TextStrokeTransparency = 1}):Play()
-    task.delay(0.85, function()
-        active = active - 1
-        bb:Destroy()
-    end)
-end
-
-MR.loop(0.1, function()
-    if not Cfg.DmgNumbers.Enabled then return end
-    for _, m in ipairs(MR.Targets.list()) do
-        local hum = MR.Targets.humanoid(m)
-        local part = MR.Targets.root(m)
-        if hum and part then
-            local hp = hum.Health
-            local prev = lastHp[hum]
-            if prev and hp < prev then popup(part, prev - hp) end
-            lastHp[hum] = hp
-        end
-    end
-end, "dmgnumbers")
+    local col = MR.accent()
+    crumb.trail.Lifetime = c.Life / 10
+    crumb.trail.Color = ColorSequence.new(col, col:Lerp(Color3.new(0, 0, 0), 0.4))
+end, "breadcrumbs")
 
 local saved = {}
 
@@ -314,46 +228,30 @@ MR.loop(0.5, function()
     end
 end, "misc")
 
-local glow, spark
+local glow
 
 local function killGlow()
     if glow then pcall(function() glow:Destroy() end) glow = nil end
 end
 
-local function killSpark()
-    if spark then pcall(function() spark:Destroy() end) spark = nil end
-end
-
 MR.loop(0.25, function()
     local hum, char = MR.humanoid()
-    local root = char and MR.rootOf(char)
     if Cfg.Glow.Enabled and char then
         if glow and (not glow.Parent or glow.Adornee ~= char) then killGlow() end
         if not glow then
             glow = MR.new("Highlight", {Name = "MonkeyGlow", Adornee = char, FillTransparency = 0.6, OutlineTransparency = 0, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop}, char)
         end
-        local col = MR.palette(Cfg.Glow.Color)
+        local col = MR.accent()
         glow.FillColor = col
         glow.OutlineColor = col
     else
         killGlow()
     end
-    if Cfg.Sparkles.Enabled and root then
-        if spark and (not spark.Parent or spark.Parent ~= root) then killSpark() end
-        if not spark then
-            spark = MR.new("ParticleEmitter", {Name = "MonkeySparkles", Rate = 25, Lifetime = NumberRange.new(0.8, 1.2), Speed = NumberRange.new(1, 3), SpreadAngle = Vector2.new(360, 360), LightEmission = 1, Size = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.4), NumberSequenceKeypoint.new(1, 0)})}, root)
-        end
-        spark.Color = ColorSequence.new(MR.palette(Cfg.Sparkles.Color))
-    else
-        killSpark()
-    end
 end, "glowfx")
 
 table.insert(MR.Hooks, function()
-    for _, p in ipairs(crumbs) do pcall(function() p:Destroy() end) end
-    clearBoxes()
+    killCrumb()
     killGlow()
-    killSpark()
     if saved.FogEnd ~= nil then
         L.FogEnd = saved.FogEnd
         L.FogStart = saved.FogStart

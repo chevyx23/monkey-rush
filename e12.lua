@@ -46,10 +46,7 @@ Visuals:module("ESP", function(on) Cfg.Visual.ESP = on end)
 Visuals:module("Tracers", function(on) Cfg.Visual.Tracers = on end)
 Visuals:module("NameTags", function(on) Cfg.Visual.NameTags = on end)
 local crumbMod = Visuals:module("Breadcrumbs", function(on) Cfg.Breadcrumbs.Enabled = on end)
-crumbMod:slider("Colour", 1, MR.PaletteCount, Cfg.Breadcrumbs.Color, function(v) Cfg.Breadcrumbs.Color = math.floor(v + 0.5) end, 1, function(v) return MR.paletteName(math.floor(v + 0.5)) end)
 crumbMod:slider("Lifetime", 2, 30, Cfg.Breadcrumbs.Life, function(v) Cfg.Breadcrumbs.Life = v end, 1, function(v) return v .. " s" end)
-Visuals:module("Box ESP", function(on) Cfg.BoxESP.Enabled = on end)
-Visuals:module("Damage Numbers", function(on) Cfg.DmgNumbers.Enabled = on end)
 local fov = Visuals:module("FOV", function(on) Cfg.FOV.Enabled = on end)
 fov:slider("Field of view", 30, 120, Cfg.FOV.Value, function(v) Cfg.FOV.Value = v end)
 
@@ -58,15 +55,12 @@ speed:slider("Speed", 16, 120, Cfg.Speed.Value, function(v) Cfg.Speed.Value = v 
 speed:slider("Contact range", 1, 20, Cfg.Speed.Range, function(v) Cfg.Speed.Range = v end)
 local fly = Movement:module("Fly", function(on) Cfg.Fly.Enabled = on end)
 fly:slider("Speed", 10, 150, Cfg.Fly.Speed, function(v) Cfg.Fly.Speed = v end)
-Movement:module("Bunny Hop", function(on) Cfg.BHop.Enabled = on end)
 local spinMod = Movement:module("Spin", function(on) Cfg.Spin.Enabled = on end)
 spinMod:slider("Speed", 1, 30, Cfg.Spin.Speed, function(v) Cfg.Spin.Speed = v end)
 local sfMod = Movement:module("Slow Fall", function(on) Cfg.SlowFall.Enabled = on end)
 sfMod:slider("Fall speed", 5, 60, Cfg.SlowFall.Speed, function(v) Cfg.SlowFall.Speed = v end, 5)
 Movement:module("No Clip", function(on) Cfg.NoClip.Enabled = on end)
 Movement:module("Infinite Jump", function(on) Cfg.InfJump.Enabled = on end)
-local hj = Movement:module("High Jump", function(on) Cfg.HighJump.Enabled = on end)
-hj:slider("Power", 50, 250, Cfg.HighJump.Value, function(v) Cfg.HighJump.Value = v end, 5)
 
 World:module("Fullbright", function(on) Cfg.Fullbright.Enabled = on end)
 local tm = World:module("Time", function(on) Cfg.Time.Enabled = on end)
@@ -74,27 +68,11 @@ tm:slider("Clock time", 0, 24, Cfg.Time.Value, function(v) Cfg.Time.Value = v en
 local grav = World:module("Gravity", function(on) Cfg.Gravity.Enabled = on end)
 grav:slider("Gravity", 10, 300, Cfg.Gravity.Value, function(v) Cfg.Gravity.Value = v end, 5)
 
-local function colorSlider(mod, c)
-    mod:slider("Colour", 1, MR.PaletteCount, c.Color, function(v) c.Color = math.floor(v + 0.5) end, 1, function(v) return MR.paletteName(math.floor(v + 0.5)) end)
-end
-
 local cape = Cosmetics:module("Cape", function(on) Cfg.Cape.Enabled = on end)
-colorSlider(cape, Cfg.Cape)
 cape:slider("Length", 2, 7, Cfg.Cape.Length, function(v) Cfg.Cape.Length = v end, 0.5)
-local trailMod = Cosmetics:module("Player Trails", function(on) Cfg.Trail.Enabled = on end)
-colorSlider(trailMod, Cfg.Trail)
-trailMod:slider("Length", 2, 30, Cfg.Trail.Life, function(v) Cfg.Trail.Life = v end, 1)
 local jumpMod = Cosmetics:module("Jump Effect", function(on) Cfg.JumpFx.Enabled = on end)
-colorSlider(jumpMod, Cfg.JumpFx)
+Cosmetics:module("Glow", function(on) Cfg.Glow.Enabled = on end)
 Cosmetics:module("Headless", function(on) Cfg.Headless.Enabled = on end)
-local skinMod = Cosmetics:module("Skin Changer", function(on) Cfg.Skin.Enabled = on end)
-skinMod:slider("Skin", 1, MR.SkinCount, Cfg.Skin.Preset, function(v) Cfg.Skin.Preset = math.floor(v + 0.5) end, 1, function(v) return MR.skinName(math.floor(v + 0.5)) end)
-local glowMod = Cosmetics:module("Glow", function(on) Cfg.Glow.Enabled = on end)
-colorSlider(glowMod, Cfg.Glow)
-local sparkMod = Cosmetics:module("Sparkles", function(on) Cfg.Sparkles.Enabled = on end)
-colorSlider(sparkMod, Cfg.Sparkles)
-local animMod = Cosmetics:module("Animation Changer", function(on) Cfg.Anim.Enabled = on end)
-animMod:slider("Pack", 1, MR.PackCount, Cfg.Anim.Pack, function(v) Cfg.Anim.Pack = math.floor(v + 0.5) end, 1, function(v) return MR.packName(math.floor(v + 0.5)) end)
 
 World:module("No Fog", function(on) Cfg.NoFog.Enabled = on end)
 World:module("No Shadows", function(on) Cfg.NoShadows.Enabled = on end)
@@ -231,7 +209,28 @@ function settings.addOpt(h)
         if d:IsA("GuiObject") then d.ZIndex = 5 end
     end
 end
-UI.optSlider(settings, "Hue", 0, 360, math.floor(UI.hue * 360 + 0.5), function(v) UI.setHue(v / 360) end)
+local THEMES = {
+    {"Purple", UI.hue},
+    {"Red", 0},
+    {"Orange", 0.07},
+    {"Yellow", 0.14},
+    {"Green", 0.33},
+    {"Cyan", 0.5},
+    {"Blue", 0.62},
+    {"Pink", 0.88}
+}
+UI.themeIndex = 1
+local hueSlider
+local themeSlider
+function UI.setTheme(i)
+    i = math.clamp(math.floor(i + 0.5), 1, #THEMES)
+    UI.themeIndex = i
+    UI.setHue(THEMES[i][2])
+    if hueSlider then hueSlider.set(math.floor(UI.hue * 360 + 0.5), true) end
+    if themeSlider then themeSlider.set(i, true) end
+end
+themeSlider = UI.optSlider(settings, "Theme", 1, #THEMES, 1, function(v) UI.setTheme(v) end, 1, function(v) return THEMES[math.floor(v + 0.5)][1] end)
+hueSlider = UI.optSlider(settings, "Hue", 0, 360, math.floor(UI.hue * 360 + 0.5), function(v) UI.setHue(v / 360) end)
 local autoToggle
 local scaleSlider
 autoToggle = UI.optToggle(settings, "Auto scale", true, function(v)
@@ -283,8 +282,8 @@ end, "search")
 
 local starGui = MR.new("ScreenGui", {Name = "MonkeyToggle", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 101, Enabled = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, MR.guiParent())
 MR.J:add(starGui)
-local star = MR.new("TextButton", {Size = UDim2.fromOffset(40, 40), Position = UDim2.new(1, -48, 0, 8), BackgroundColor3 = Color3.new(0, 0, 0), Text = "", AutoButtonColor = false}, starGui)
-MR.new("UICorner", {CornerRadius = UDim.new(0, 8)}, star)
+local star = MR.new("TextButton", {Size = UDim2.fromOffset(44, 44), Position = UDim2.new(1, -52, 0, 8), BackgroundColor3 = Color3.new(0, 0, 0), Text = "", AutoButtonColor = false, ClipsDescendants = true}, starGui)
+MR.new("UICorner", {CornerRadius = UDim.new(1, 0)}, star)
 local fallback = MR.new("Frame", {Size = UDim2.fromOffset(28, 28), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1}, star)
 local function edge(a, b)
     local d = b - a
@@ -300,7 +299,12 @@ for _, base in ipairs({-90, 90}) do
     edge(pts[2], pts[3])
     edge(pts[3], pts[1])
 end
-Img.slot("toggle", star, {Size = UDim2.fromScale(0.9, 0.9), Position = UDim2.fromScale(0.05, 0.05)}, {fallback})
+local starSlot = Img.slot("star", star, {AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromScale(0.72, 0.72), Position = UDim2.fromScale(0.5, 0.5)}, {fallback})
+MR.bind(S.RunService.RenderStepped, function()
+    local r = (os.clock() * 60) % 360
+    fallback.Rotation = r
+    starSlot.label.Rotation = r
+end, "starspin")
 local starStroke = MR.new("UIStroke", {Thickness = 1}, star)
 UI.onTheme(function() starStroke.Color = C.accent end)
 

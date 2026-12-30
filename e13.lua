@@ -27,7 +27,7 @@ end
 table.insert(UI.scaleHooks, UI.clamp)
 
 local function snapshot()
-    local out = {opts = {}, pos = {}}
+    local out = {opts = {}, pos = {}, theme = UI.themeIndex}
     for _, mod in ipairs(UI.mods) do
         if mod.label and mod.opts then
             local t = {}
@@ -64,6 +64,7 @@ function Cf.load()
             end
         end
     end
+    if type(data.theme) == "number" and UI.setTheme then UI.setTheme(data.theme) end
     if type(data.pos) == "table" then
         for name, p in pairs(data.pos) do
             local w = UI.windows[name]

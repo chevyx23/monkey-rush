@@ -4,7 +4,6 @@ local Cfg = MR.Cfg
 local L = S.Lighting
 
 Cfg.InfJump = {Enabled = false}
-Cfg.HighJump = {Enabled = false, Value = 100}
 Cfg.Fullbright = {Enabled = false}
 Cfg.Time = {Enabled = false, Value = 14}
 Cfg.Gravity = {Enabled = false, Value = 60}
@@ -16,35 +15,6 @@ MR.bind(S.UserInputService.JumpRequest, function()
     local hum = MR.humanoid()
     if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
 end, "infjump")
-
-local jumpSaved
-
-local function jumpRestore()
-    if jumpSaved and jumpSaved.hum.Parent then
-        jumpSaved.hum.JumpPower = jumpSaved.power
-        jumpSaved.hum.JumpHeight = jumpSaved.height
-    end
-    jumpSaved = nil
-end
-
-MR.loop(0.1, function()
-    local hum = MR.humanoid()
-    if not Cfg.HighJump.Enabled or not hum then
-        if jumpSaved then jumpRestore() end
-        return
-    end
-    if jumpSaved and jumpSaved.hum ~= hum then jumpSaved = nil end
-    if not jumpSaved then
-        jumpSaved = {hum = hum, power = hum.JumpPower, height = hum.JumpHeight}
-    end
-    local v = Cfg.HighJump.Value
-    if hum.UseJumpPower then
-        if hum.JumpPower ~= v then hum.JumpPower = v end
-    else
-        local h = v * v / (2 * workspace.Gravity)
-        if hum.JumpHeight ~= h then hum.JumpHeight = h end
-    end
-end, "highjump")
 
 local lightSaved, fbOn, timeOn = nil, false, false
 
@@ -124,7 +94,6 @@ table.insert(MR.Hooks, function()
     restoreProps()
     if timeOn and lightSaved then L.ClockTime = lightSaved.ClockTime end
     if gravSaved then workspace.Gravity = gravSaved end
-    jumpRestore()
     local cam = workspace.CurrentCamera
     if fovSaved and cam then cam.FieldOfView = fovSaved end
 end)
