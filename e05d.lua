@@ -4,7 +4,7 @@ local Cfg = MR.Cfg
 local L = S.Lighting
 
 Cfg.Sky = {Enabled = false, Preset = 1}
-Cfg.Music = {Enabled = false, Track = 1, Volume = 50, Loop = true, Sky = true, Lyrics = true}
+Cfg.Music = {Enabled = false, Track = 1, Volume = 50, Loop = true, Sky = true, Lyrics = true, Lyrics3D = true}
 
 local Sky = {users = {}}
 MR.Sky = Sky
@@ -155,6 +155,7 @@ function music.stop()
     music.lyrics = {}
     music.idx = 1
     gui.Enabled = false
+    music.clearWorld()
     Sky.release("music")
 end
 
@@ -173,11 +174,16 @@ function music.play(i)
     local snd = MR.new("Sound", {Name = "MonkeyMusic", SoundId = asset, Volume = Cfg.Music.Volume / 50, Looped = Cfg.Music.Loop}, game:GetService("SoundService"))
     music.sound = snd
     snd:Play()
-    local lrc = string.sub(path, 1, -5) .. ".lrc"
-    local okF, has = pcall(isfile, lrc)
-    if okF and has then
-        local okR, body = pcall(readfile, lrc)
-        if okR and type(body) == "string" then music.lyrics = parseLrc(body) end
+    local stem = string.sub(path, 1, -5)
+    for _, cand in ipairs({stem .. ".lrc", stem .. ".lrc.txt", stem .. ".txt"}) do
+        local okF, has = pcall(isfile, cand)
+        if okF and has then
+            local okR, body = pcall(readfile, cand)
+            if okR and type(body) == "string" then
+                music.lyrics = parseLrc(body)
+                if #music.lyrics > 0 then break end
+            end
+        end
     end
     music.idx = 1
     task.delay(6, function()
@@ -188,41 +194,173 @@ function music.play(i)
     return true
 end
 
+local lines = {}
+local worldText
+local orb, halo
+
+local function worldFolder()
+    local f = workspace:FindFirstChild("MonkeyFx")
+    if not f then
+        f = MR.new("Folder", {Name = "MonkeyFx"}, workspace)
+        MR.J:add(f)
+    end
+    return f
+end
+
+local function buildLine(text, yaw)
+    local chars = {}
+    for _, cp in utf8.codes(text) do
+        chars[#chars + 1] = utf8.char(cp)
+        if #chars >= 70 then break end
+    end
+    local n = #chars
+    if n == 0 then return nil end
+    local R = 300
+    local step = math.min(2.6, 120 / n)
+    local w = R * math.rad(step)
+    local h = w * 1.7
+    local model = MR.new("Model", {Name = "MonkeyLyrics3D"}, nil)
+    local anchor = MR.new("Part", {Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Transparency = 1, Size = Vector3.new(1, 1, 1), CFrame = CFrame.new()}, model)
+    model.PrimaryPart = anchor
+    local labels = {}
+    local mid = (n + 1) / 2
+    for i, ch in ipairs(chars) do
+        if ch ~= " " then
+            local theta = math.rad((i - mid) * step)
+            local pos = (CFrame.Angles(0, -theta, 0) * CFrame.new(0, 0, -R)).Position + Vector3.new(0, R * 0.3, 0)
+            local part = MR.new("Part", {Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Transparency = 1, Size = Vector3.new(w * 1.05, h, 0.2), CFrame = CFrame.lookAt(pos, Vector3.new(0, pos.Y, 0))}, model)
+            local sg = MR.new("SurfaceGui", {Face = Enum.NormalId.Front, CanvasSize = Vector2.new(80, 136), LightInfluence = 0}, part)
+            pcall(function() sg.Brightness = 3 end)
+            labels[#labels + 1] = MR.new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = ch, TextScaled = true, Font = Enum.Font.GothamBlack, TextColor3 = Color3.new(1, 1, 1), TextTransparency = 1}, sg)
+        end
+    end
+    model:PivotTo(CFrame.new(workspace.CurrentCamera.CFrame.Position) * CFrame.Angles(0, yaw, 0))
+    model.Parent = worldFolder()
+    return {model = model, labels = labels, yaw = yaw, born = os.clock(), dying = nil}
+end
+
+function music.clearWorld()
+    for _, l in ipairs(lines) do pcall(function() l.model:Destroy() end) end
+    lines = {}
+    worldText = nil
+    if orb then orb:Destroy() orb = nil end
+    if halo then halo:Destroy() halo = nil end
+end
+
+local function camYaw(cam)
+    local look = cam.CFrame.LookVector
+    return math.atan2(-look.X, -look.Z)
+end
+
+local lastColor = 0
+
+local function updateWorld(text, cam, col, level)
+    if text ~= worldText then
+        worldText = text
+        for _, l in ipairs(lines) do
+            if not l.dying then l.dying = os.clock() end
+        end
+        if text and text ~= "" then
+            local l = buildLine(text, camYaw(cam))
+            if l then lines[#lines + 1] = l end
+        end
+    end
+    local now = os.clock()
+    local recolor = now - lastColor > 0.08
+    if recolor then lastColor = now end
+    local pos = cam.CFrame.Position
+    for i = #lines, 1, -1 do
+        local l = lines[i]
+        local alpha
+        if l.dying then
+            alpha = 1 - math.clamp((now - l.dying) / 0.35, 0, 1)
+            if alpha <= 0 then
+                l.model:Destroy()
+                table.remove(lines, i)
+            end
+        else
+            alpha = math.clamp((now - l.born) / 0.35, 0, 1)
+        end
+        if alpha and alpha > 0 and l.model.Parent then
+            l.model:PivotTo(CFrame.new(pos) * CFrame.Angles(0, l.yaw, 0))
+            if recolor then
+                for _, lb in ipairs(l.labels) do
+                    lb.TextTransparency = 1 - alpha
+                    lb.TextColor3 = col
+                end
+            end
+        end
+    end
+end
+
+local function updateOrb(cam, col, level)
+    if not orb then
+        orb = MR.new("Part", {Name = "MonkeyOrb", Shape = Enum.PartType.Ball, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon}, worldFolder())
+        halo = MR.new("Part", {Name = "MonkeyHalo", Shape = Enum.PartType.Ball, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Transparency = 0.8}, worldFolder())
+    end
+    local p = cam.CFrame.Position + Vector3.new(0.45, 0.8, -0.4).Unit * 650
+    local s = 70 + level * 60
+    orb.Size = Vector3.new(s, s, s)
+    orb.Position = p
+    orb.Color = col:Lerp(Color3.new(1, 1, 1), 0.6)
+    halo.Size = Vector3.new(s * 2.4, s * 2.4, s * 2.4)
+    halo.Position = p
+    halo.Color = col
+end
+
 MR.bind(S.RunService.RenderStepped, function()
     local snd = music.sound
     local mc = Cfg.Music
-    if not snd or not snd.Parent then
+    local cam = workspace.CurrentCamera
+    if not snd or not snd.Parent or not cam then
         gui.Enabled = false
         return
     end
     snd.Volume = mc.Volume / 50
     snd.Looped = mc.Loop
+    local target = math.clamp(snd.PlaybackLoudness / 400, 0, 1)
+    music.level = music.level + (target - music.level) * 0.25
+    local h, s0 = MR.accent():ToHSV()
+    local hue = (h + math.sin(os.clock() * 0.35) * 0.05 + music.level * 0.04) % 1
+    local col = Color3.fromHSV(hue, math.clamp(s0 * 0.85, 0, 1), 0.45 + 0.55 * music.level)
+    local line
     local lyr = music.lyrics
     if mc.Lyrics and #lyr > 0 then
-        gui.Enabled = true
         local pos = snd.TimePosition
         local i = music.idx
         if i > #lyr or lyr[i].t > pos then i = 1 end
         while i < #lyr and lyr[i + 1].t <= pos do i = i + 1 end
         music.idx = i
-        local line = lyr[i]
-        if line.t <= pos then
+        if lyr[i].t <= pos then
+            line = lyr[i]
             cur.Text = line.text
             nxt.Text = lyr[i + 1] and lyr[i + 1].text or ""
         else
             cur.Text = ""
-            nxt.Text = line.text
+            nxt.Text = lyr[i].text
         end
     else
-        gui.Enabled = false
+        cur.Text = ""
+        nxt.Text = ""
+    end
+    gui.Enabled = mc.Lyrics and not mc.Lyrics3D and #lyr > 0
+    if mc.Lyrics and mc.Lyrics3D then
+        local ok, err = pcall(updateWorld, line and line.text or "", cam, Color3.fromHSV(hue, 0.35, 1), music.level)
+        if not ok then MR.log("lyrics3d", err) end
+    elseif worldText then
+        music.clearWorld()
     end
     if mc.Sky then
-        local target = math.clamp(snd.PlaybackLoudness / 400, 0, 1)
-        music.level = music.level + (target - music.level) * 0.25
-        local hue = (os.clock() * 0.06 + music.level * 0.1) % 1
-        Sky.set("music", {tint = Color3.fromHSV(hue, 0.8, 1), amount = 0.25 + 0.5 * music.level, atm = Color3.fromHSV(hue, 0.7, 1)})
+        Sky.set("music", {tint = col, amount = 0.3 + 0.4 * music.level, atm = col})
+        local ok, err = pcall(updateOrb, cam, col, music.level)
+        if not ok then MR.log("orb", err) end
     else
         Sky.release("music")
+        if orb then
+            orb:Destroy()
+            orb = nil
+            if halo then halo:Destroy() halo = nil end
+        end
     end
 end, "music")
 

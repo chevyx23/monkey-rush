@@ -98,6 +98,7 @@ end)
 mus:slider("Volume", 0, 100, Cfg.Music.Volume, function(v) Cfg.Music.Volume = v end, 5)
 mus:toggle("Loop", Cfg.Music.Loop, function(v) Cfg.Music.Loop = v end)
 mus:toggle("Sky reacts to music", Cfg.Music.Sky, function(v) Cfg.Music.Sky = v end)
+mus:toggle("3D lyrics in sky", Cfg.Music.Lyrics3D, function(v) Cfg.Music.Lyrics3D = v end)
 mus:toggle("Show lyrics", Cfg.Music.Lyrics, function(v) Cfg.Music.Lyrics = v end)
 mus:button("Next track", function()
     local m = MR.Music
