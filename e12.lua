@@ -282,28 +282,26 @@ end, "search")
 
 local starGui = MR.new("ScreenGui", {Name = "MonkeyToggle", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 101, Enabled = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, MR.guiParent())
 MR.J:add(starGui)
-local star = MR.new("TextButton", {Size = UDim2.fromOffset(44, 44), Position = UDim2.new(1, -52, 0, 8), BackgroundColor3 = Color3.new(0, 0, 0), Text = "", AutoButtonColor = false, ClipsDescendants = true}, starGui)
-MR.new("UICorner", {CornerRadius = UDim.new(1, 0)}, star)
-local fallback = MR.new("Frame", {Size = UDim2.fromOffset(28, 28), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1}, star)
+local star = MR.new("TextButton", {Size = UDim2.fromOffset(44, 44), Position = UDim2.new(1, -52, 0, 8), BackgroundColor3 = Color3.new(0, 0, 0), Text = "", AutoButtonColor = false}, starGui)
+MR.new("UICorner", {CornerRadius = UDim.new(0.5, 0)}, star)
+MR.new("UIAspectRatioConstraint", {AspectRatio = 1}, star)
+local spinner = MR.new("Frame", {Size = UDim2.fromOffset(36, 36), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1}, star)
 local function edge(a, b)
     local d = b - a
-    MR.new("Frame", {Size = UDim2.fromOffset(d.Magnitude, 2.5), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset((a.X + b.X) / 2, (a.Y + b.Y) / 2), Rotation = math.deg(math.atan2(d.Y, d.X)), BackgroundColor3 = C.white, BorderSizePixel = 0}, fallback)
+    MR.new("Frame", {Size = UDim2.fromOffset(d.Magnitude + 3, 3), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset((a.X + b.X) / 2, (a.Y + b.Y) / 2), Rotation = math.deg(math.atan2(d.Y, d.X)), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0}, spinner)
 end
 for _, base in ipairs({-90, 90}) do
     local pts = {}
     for k = 0, 2 do
         local ang = math.rad(base + k * 120)
-        pts[k + 1] = Vector2.new(14 + 12.5 * math.cos(ang), 14 + 12.5 * math.sin(ang))
+        pts[k + 1] = Vector2.new(18 + 14.5 * math.cos(ang), 18 + 14.5 * math.sin(ang))
     end
     edge(pts[1], pts[2])
     edge(pts[2], pts[3])
     edge(pts[3], pts[1])
 end
-local starSlot = Img.slot("star", star, {AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromScale(0.72, 0.72), Position = UDim2.fromScale(0.5, 0.5)}, {fallback})
 MR.bind(S.RunService.RenderStepped, function()
-    local r = (os.clock() * 60) % 360
-    fallback.Rotation = r
-    starSlot.label.Rotation = r
+    spinner.Rotation = (os.clock() * 60) % 360
 end, "starspin")
 local starStroke = MR.new("UIStroke", {Thickness = 1}, star)
 UI.onTheme(function() starStroke.Color = C.accent end)
