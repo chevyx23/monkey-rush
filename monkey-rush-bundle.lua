@@ -1005,7 +1005,7 @@ MR.loop(0.25, function()
     if not torso then return end
     if cape.part and (not cape.part.Parent or cape.torso ~= torso or cape.len ~= c.Length) then killCape() end
     if not cape.part then
-        local p = MR.new("Part", {Name = "MonkeyCape", Size = Vector3.new(torso.Size.X * 0.95, c.Length, 0.12), CanCollide = false, CanQuery = false, CanTouch = false, Massless = true, Material = Enum.Material.SmoothPlastic}, char)
+        local p = MR.new("Part", {Name = "MonkeyCape", Size = Vector3.new(torso.Size.X * 0.95, c.Length, 0.12), CanCollide = false, CanQuery = false, CanTouch = false, Massless = true, Material = Enum.Material.SmoothPlastic, Transparency = 0.6}, char)
         local m = MR.new("Motor6D", {Name = "MonkeyCapeMotor", Part0 = torso, Part1 = p, C1 = CFrame.new(0, c.Length / 2, 0)}, p)
         cape = {part = p, motor = m, torso = torso, len = c.Length}
     end
@@ -1128,7 +1128,7 @@ local Sky = {users = {}}
 MR.Sky = Sky
 
 local saved
-local cc, atm, atmCreated
+local cc, atm, atmCreated, dome
 
 local function claim()
     if saved then return end
@@ -1140,6 +1140,8 @@ local function claim()
         ColorShift_Bottom = L.ColorShift_Bottom
     }
     cc = MR.new("ColorCorrectionEffect", {Name = "MonkeyTint"}, L)
+    dome = MR.new("Part", {Name = "MonkeySkyDome", Shape = Enum.PartType.Ball, Size = Vector3.new(2000, 2000, 2000), Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Transparency = 0}, workspace)
+    MR.new("SpecialMesh", {MeshType = Enum.MeshType.Sphere, Scale = Vector3.new(-1, 1, 1)}, dome)
     atm = L:FindFirstChildOfClass("Atmosphere")
     if atm then
         atmCreated = false
@@ -1156,6 +1158,7 @@ function Sky.set(owner, p)
     cc.TintColor = Color3.new(1, 1, 1):Lerp(p.tint, p.amount)
     atm.Color = p.atm
     atm.Decay = p.atm
+    dome.Color = p.atm
     L.ColorShift_Top = p.atm:Lerp(Color3.new(0, 0, 0), 0.5)
     L.ColorShift_Bottom = p.atm:Lerp(Color3.new(0, 0, 0), 0.5)
     if p.ambient then
@@ -1165,6 +1168,11 @@ function Sky.set(owner, p)
     if p.clock and not Cfg.Time.Enabled then L.ClockTime = p.clock end
 end
 
+MR.bind(S.RunService.RenderStepped, function()
+    local cam = workspace.CurrentCamera
+    if dome and dome.Parent and cam then dome.CFrame = CFrame.new(cam.CFrame.Position) end
+end, "skydome")
+
 function Sky.release(owner)
     Sky.users[owner] = nil
     if next(Sky.users) or not saved then return end
@@ -1172,12 +1180,13 @@ function Sky.release(owner)
         if k ~= "atm" then L[k] = v end
     end
     if cc then cc:Destroy() end
+    if dome then dome:Destroy() end
     if atmCreated then
         if atm then atm:Destroy() end
     elseif atm and saved.atm then
         for k, v in pairs(saved.atm) do atm[k] = v end
     end
-    cc, atm, saved = nil, nil, nil
+    cc, atm, dome, saved = nil, nil, nil, nil
 end
 
 local SKIES = {
@@ -1249,11 +1258,11 @@ local function parseLrc(text)
     return out
 end
 
-local gui = MR.new("ScreenGui", {Name = "MonkeyLyrics", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 150, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Enabled = false}, MR.guiParent())
+local gui = MR.new("ScreenGui", {Name = "MonkeyLyrics", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 5, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Enabled = false}, MR.guiParent())
 MR.J:add(gui)
-local box = MR.new("Frame", {Size = UDim2.new(1, 0, 0, 80), AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 0.93, 0), BackgroundTransparency = 1}, gui)
-local cur = MR.new("TextLabel", {Size = UDim2.new(1, -40, 0, 40), Position = UDim2.fromOffset(20, 0), BackgroundTransparency = 1, Text = "", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 26, TextStrokeTransparency = 0.3, TextWrapped = true}, box)
-local nxt = MR.new("TextLabel", {Size = UDim2.new(1, -40, 0, 30), Position = UDim2.fromOffset(20, 44), BackgroundTransparency = 1, Text = "", TextColor3 = Color3.fromRGB(200, 200, 200), Font = Enum.Font.Gotham, TextSize = 18, TextStrokeTransparency = 0.6, TextWrapped = true}, box)
+local box = MR.new("Frame", {Size = UDim2.new(1, 0, 0, 170), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.36, 0), BackgroundTransparency = 1}, gui)
+local cur = MR.new("TextLabel", {Size = UDim2.new(1, -60, 0, 100), Position = UDim2.fromOffset(30, 0), BackgroundTransparency = 1, Text = "", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBlack, TextSize = 46, TextStrokeTransparency = 0.35, TextWrapped = true}, box)
+local nxt = MR.new("TextLabel", {Size = UDim2.new(1, -60, 0, 50), Position = UDim2.fromOffset(30, 108), BackgroundTransparency = 1, Text = "", TextColor3 = Color3.fromRGB(235, 235, 235), TextTransparency = 0.35, Font = Enum.Font.GothamBold, TextSize = 24, TextStrokeTransparency = 0.7, TextWrapped = true}, box)
 
 function music.stop()
     if music.sound then
