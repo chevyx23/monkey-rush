@@ -1357,10 +1357,78 @@ local function buildLine(text, yaw)
     return {model = model, labels = labels, yaw = yaw, born = os.clock(), dying = nil}
 end
 
+local shapes = {}
+
+local function clearShapes()
+    for _, s in ipairs(shapes) do
+        pcall(function() s.part:Destroy() end)
+        if s.box then pcall(function() s.box:Destroy() end) end
+    end
+    shapes = {}
+end
+
+local function buildShapes()
+    local folder = worldFolder()
+    local rng = Random.new(7)
+    for i = 1, 16 do
+        local kind = (i - 1) % 4 + 1
+        local base = {Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon}
+        local dims = Vector3.new(1, 1, 1)
+        local part, box
+        if kind == 1 then
+            base.Transparency = 1
+            part = MR.new("Part", base, folder)
+            box = MR.new("SelectionBox", {Adornee = part, LineThickness = 0.3, SurfaceTransparency = 1}, folder)
+        elseif kind == 2 then
+            base.Transparency = 1
+            part = MR.new("WedgePart", base, folder)
+            box = MR.new("SelectionBox", {Adornee = part, LineThickness = 0.3, SurfaceTransparency = 1}, folder)
+        elseif kind == 3 then
+            base.Shape = Enum.PartType.Cylinder
+            base.Transparency = 0.35
+            dims = Vector3.new(0.08, 1, 1)
+            part = MR.new("Part", base, folder)
+        else
+            base.Shape = Enum.PartType.Ball
+            base.Transparency = 0.2
+            dims = Vector3.new(0.45, 0.45, 0.45)
+            part = MR.new("Part", base, folder)
+        end
+        local az = rng:NextNumber(0, math.pi * 2)
+        local el = math.rad(rng:NextNumber(8, 70))
+        shapes[#shapes + 1] = {
+            part = part,
+            box = box,
+            dims = dims,
+            size = rng:NextNumber(14, 38),
+            r = rng:NextNumber(220, 520),
+            dir = Vector3.new(math.cos(el) * math.cos(az), math.sin(el), math.cos(el) * math.sin(az)),
+            phase = rng:NextNumber(0, 6.28),
+            sx = rng:NextNumber(-0.6, 0.6),
+            sy = rng:NextNumber(-0.6, 0.6),
+            sz = rng:NextNumber(-0.6, 0.6)
+        }
+    end
+end
+
+local function updateShapes(cam, col, level)
+    if #shapes == 0 then buildShapes() end
+    local t = os.clock()
+    local cp = cam.CFrame.Position
+    for _, s in ipairs(shapes) do
+        local size = s.size * (1 + level * 0.35)
+        s.part.Size = s.dims * size
+        s.part.CFrame = CFrame.new(cp + s.dir * s.r + Vector3.new(0, math.sin(t * 0.5 + s.phase) * 8, 0)) * CFrame.Angles(t * s.sx, t * s.sy, t * s.sz)
+        s.part.Color = col
+        if s.box then s.box.Color3 = col end
+    end
+end
+
 function music.clearWorld()
     for _, l in ipairs(lines) do pcall(function() l.model:Destroy() end) end
     lines = {}
     worldText = nil
+    clearShapes()
     if orb then orb:Destroy() orb = nil end
     if halo then halo:Destroy() halo = nil end
 end
@@ -1472,8 +1540,11 @@ MR.bind(S.RunService.RenderStepped, function()
         Sky.set("music", {tint = col, amount = 0.3 + 0.4 * music.level, atm = col})
         local ok, err = pcall(updateOrb, cam, col, music.level)
         if not ok then MR.log("orb", err) end
+        local ok2, err2 = pcall(updateShapes, cam, Color3.fromHSV(hue, 0.55, 1), music.level)
+        if not ok2 then MR.log("shapes", err2) end
     else
         Sky.release("music")
+        clearShapes()
         if orb then
             orb:Destroy()
             orb = nil
@@ -1924,11 +1995,12 @@ local C = {
 local UI = {C = C, themed = {}, roots = {}, scaleHooks = {}, windows = {}, rows = {}, mods = {}}
 UI.font = Enum.Font.Arial
 UI.semi = Enum.Font.ArialBold
-UI.hue = (4 + 129 / 255) / 6
+UI.defaultAccent = Color3.fromRGB(128, 33, 94)
+UI.hue = UI.defaultAccent:ToHSV()
 UI.touch = S.UserInputService.TouchEnabled
 MR.UI = UI
 
-C.accent = Color3.fromHSV(UI.hue, 1, 1)
+C.accent = UI.defaultAccent
 
 local function autoScale()
     local cam = workspace.CurrentCamera
@@ -1954,6 +2026,15 @@ end
 function UI.setHue(h)
     UI.hue = h
     C.accent = Color3.fromHSV(h, 1, 1)
+    for _, fn in ipairs(UI.themed) do
+        local ok, err = pcall(fn)
+        if not ok then MR.log("theme", err) end
+    end
+end
+
+function UI.setAccent(color)
+    UI.hue = color:ToHSV()
+    C.accent = color
     for _, fn in ipairs(UI.themed) do
         local ok, err = pcall(fn)
         if not ok then MR.log("theme", err) end
@@ -2830,22 +2911,24 @@ function settings.addOpt(h)
     end
 end
 local THEMES = {
-    {"Purple", UI.hue},
-    {"Red", 0},
-    {"Orange", 0.07},
-    {"Yellow", 0.14},
-    {"Green", 0.33},
-    {"Cyan", 0.5},
-    {"Blue", 0.62},
-    {"Pink", 0.88}
+    {"Video Pink", UI.defaultAccent},
+    {"Hot Pink", Color3.fromHSV(320 / 360, 0.75, 1)},
+    {"Purple", Color3.fromRGB(129, 0, 255)},
+    {"Red", Color3.fromHSV(0, 1, 1)},
+    {"Orange", Color3.fromHSV(0.07, 1, 1)},
+    {"Yellow", Color3.fromHSV(0.14, 1, 1)},
+    {"Green", Color3.fromHSV(0.33, 1, 1)},
+    {"Cyan", Color3.fromHSV(0.5, 1, 1)},
+    {"Blue", Color3.fromHSV(0.62, 1, 1)}
 }
 UI.themeIndex = 1
+UI.THEMES = THEMES
 local hueSlider
 local themeSlider
 function UI.setTheme(i)
     i = math.clamp(math.floor(i + 0.5), 1, #THEMES)
     UI.themeIndex = i
-    UI.setHue(THEMES[i][2])
+    UI.setAccent(THEMES[i][2])
     if hueSlider then hueSlider.set(math.floor(UI.hue * 360 + 0.5), true) end
     if themeSlider then themeSlider.set(i, true) end
 end
@@ -2982,14 +3065,18 @@ end
 table.insert(UI.scaleHooks, UI.clamp)
 
 local function snapshot()
-    local out = {opts = {}, pos = {}, theme = UI.themeIndex}
+    local out = {opts = {}, pos = {}, on = {}, themeName = UI.THEMES[UI.themeIndex][1]}
     for _, mod in ipairs(UI.mods) do
-        if mod.label and mod.opts then
-            local t = {}
-            for name, api in pairs(mod.opts) do
-                if not SKIP[name] and api.get then t[name] = api.get() end
+        if mod.label then
+            local key = mod.win .. "/" .. mod.label
+            if mod.opts then
+                local t = {}
+                for name, api in pairs(mod.opts) do
+                    if not SKIP[name] and api.get then t[name] = api.get() end
+                end
+                out.opts[key] = t
             end
-            out.opts[mod.win .. "/" .. mod.label] = t
+            out.on[key] = mod.enabled and true or false
         end
     end
     for name, w in pairs(UI.windows) do
@@ -3019,7 +3106,22 @@ function Cf.load()
             end
         end
     end
-    if type(data.theme) == "number" and UI.setTheme then UI.setTheme(data.theme) end
+    if type(data.on) == "table" then
+        for _, mod in ipairs(UI.mods) do
+            if data.on[mod.win .. "/" .. mod.label] == true and mod.set then
+                local ok, err = pcall(mod.set, true)
+                if not ok then MR.log("config", err) end
+            end
+        end
+    end
+    if type(data.themeName) == "string" then
+        for i, t in ipairs(UI.THEMES) do
+            if t[1] == data.themeName then
+                UI.setTheme(i)
+                break
+            end
+        end
+    end
     if type(data.pos) == "table" then
         for name, p in pairs(data.pos) do
             local w = UI.windows[name]

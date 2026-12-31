@@ -211,22 +211,24 @@ function settings.addOpt(h)
     end
 end
 local THEMES = {
-    {"Purple", UI.hue},
-    {"Red", 0},
-    {"Orange", 0.07},
-    {"Yellow", 0.14},
-    {"Green", 0.33},
-    {"Cyan", 0.5},
-    {"Blue", 0.62},
-    {"Pink", 0.88}
+    {"Video Pink", UI.defaultAccent},
+    {"Hot Pink", Color3.fromHSV(320 / 360, 0.75, 1)},
+    {"Purple", Color3.fromRGB(129, 0, 255)},
+    {"Red", Color3.fromHSV(0, 1, 1)},
+    {"Orange", Color3.fromHSV(0.07, 1, 1)},
+    {"Yellow", Color3.fromHSV(0.14, 1, 1)},
+    {"Green", Color3.fromHSV(0.33, 1, 1)},
+    {"Cyan", Color3.fromHSV(0.5, 1, 1)},
+    {"Blue", Color3.fromHSV(0.62, 1, 1)}
 }
 UI.themeIndex = 1
+UI.THEMES = THEMES
 local hueSlider
 local themeSlider
 function UI.setTheme(i)
     i = math.clamp(math.floor(i + 0.5), 1, #THEMES)
     UI.themeIndex = i
-    UI.setHue(THEMES[i][2])
+    UI.setAccent(THEMES[i][2])
     if hueSlider then hueSlider.set(math.floor(UI.hue * 360 + 0.5), true) end
     if themeSlider then themeSlider.set(i, true) end
 end

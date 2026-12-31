@@ -27,14 +27,18 @@ end
 table.insert(UI.scaleHooks, UI.clamp)
 
 local function snapshot()
-    local out = {opts = {}, pos = {}, theme = UI.themeIndex}
+    local out = {opts = {}, pos = {}, on = {}, themeName = UI.THEMES[UI.themeIndex][1]}
     for _, mod in ipairs(UI.mods) do
-        if mod.label and mod.opts then
-            local t = {}
-            for name, api in pairs(mod.opts) do
-                if not SKIP[name] and api.get then t[name] = api.get() end
+        if mod.label then
+            local key = mod.win .. "/" .. mod.label
+            if mod.opts then
+                local t = {}
+                for name, api in pairs(mod.opts) do
+                    if not SKIP[name] and api.get then t[name] = api.get() end
+                end
+                out.opts[key] = t
             end
-            out.opts[mod.win .. "/" .. mod.label] = t
+            out.on[key] = mod.enabled and true or false
         end
     end
     for name, w in pairs(UI.windows) do
@@ -64,7 +68,22 @@ function Cf.load()
             end
         end
     end
-    if type(data.theme) == "number" and UI.setTheme then UI.setTheme(data.theme) end
+    if type(data.on) == "table" then
+        for _, mod in ipairs(UI.mods) do
+            if data.on[mod.win .. "/" .. mod.label] == true and mod.set then
+                local ok, err = pcall(mod.set, true)
+                if not ok then MR.log("config", err) end
+            end
+        end
+    end
+    if type(data.themeName) == "string" then
+        for i, t in ipairs(UI.THEMES) do
+            if t[1] == data.themeName then
+                UI.setTheme(i)
+                break
+            end
+        end
+    end
     if type(data.pos) == "table" then
         for name, p in pairs(data.pos) do
             local w = UI.windows[name]

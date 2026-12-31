@@ -239,10 +239,78 @@ local function buildLine(text, yaw)
     return {model = model, labels = labels, yaw = yaw, born = os.clock(), dying = nil}
 end
 
+local shapes = {}
+
+local function clearShapes()
+    for _, s in ipairs(shapes) do
+        pcall(function() s.part:Destroy() end)
+        if s.box then pcall(function() s.box:Destroy() end) end
+    end
+    shapes = {}
+end
+
+local function buildShapes()
+    local folder = worldFolder()
+    local rng = Random.new(7)
+    for i = 1, 16 do
+        local kind = (i - 1) % 4 + 1
+        local base = {Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon}
+        local dims = Vector3.new(1, 1, 1)
+        local part, box
+        if kind == 1 then
+            base.Transparency = 1
+            part = MR.new("Part", base, folder)
+            box = MR.new("SelectionBox", {Adornee = part, LineThickness = 0.3, SurfaceTransparency = 1}, folder)
+        elseif kind == 2 then
+            base.Transparency = 1
+            part = MR.new("WedgePart", base, folder)
+            box = MR.new("SelectionBox", {Adornee = part, LineThickness = 0.3, SurfaceTransparency = 1}, folder)
+        elseif kind == 3 then
+            base.Shape = Enum.PartType.Cylinder
+            base.Transparency = 0.35
+            dims = Vector3.new(0.08, 1, 1)
+            part = MR.new("Part", base, folder)
+        else
+            base.Shape = Enum.PartType.Ball
+            base.Transparency = 0.2
+            dims = Vector3.new(0.45, 0.45, 0.45)
+            part = MR.new("Part", base, folder)
+        end
+        local az = rng:NextNumber(0, math.pi * 2)
+        local el = math.rad(rng:NextNumber(8, 70))
+        shapes[#shapes + 1] = {
+            part = part,
+            box = box,
+            dims = dims,
+            size = rng:NextNumber(14, 38),
+            r = rng:NextNumber(220, 520),
+            dir = Vector3.new(math.cos(el) * math.cos(az), math.sin(el), math.cos(el) * math.sin(az)),
+            phase = rng:NextNumber(0, 6.28),
+            sx = rng:NextNumber(-0.6, 0.6),
+            sy = rng:NextNumber(-0.6, 0.6),
+            sz = rng:NextNumber(-0.6, 0.6)
+        }
+    end
+end
+
+local function updateShapes(cam, col, level)
+    if #shapes == 0 then buildShapes() end
+    local t = os.clock()
+    local cp = cam.CFrame.Position
+    for _, s in ipairs(shapes) do
+        local size = s.size * (1 + level * 0.35)
+        s.part.Size = s.dims * size
+        s.part.CFrame = CFrame.new(cp + s.dir * s.r + Vector3.new(0, math.sin(t * 0.5 + s.phase) * 8, 0)) * CFrame.Angles(t * s.sx, t * s.sy, t * s.sz)
+        s.part.Color = col
+        if s.box then s.box.Color3 = col end
+    end
+end
+
 function music.clearWorld()
     for _, l in ipairs(lines) do pcall(function() l.model:Destroy() end) end
     lines = {}
     worldText = nil
+    clearShapes()
     if orb then orb:Destroy() orb = nil end
     if halo then halo:Destroy() halo = nil end
 end
@@ -354,8 +422,11 @@ MR.bind(S.RunService.RenderStepped, function()
         Sky.set("music", {tint = col, amount = 0.3 + 0.4 * music.level, atm = col})
         local ok, err = pcall(updateOrb, cam, col, music.level)
         if not ok then MR.log("orb", err) end
+        local ok2, err2 = pcall(updateShapes, cam, Color3.fromHSV(hue, 0.55, 1), music.level)
+        if not ok2 then MR.log("shapes", err2) end
     else
         Sky.release("music")
+        clearShapes()
         if orb then
             orb:Destroy()
             orb = nil

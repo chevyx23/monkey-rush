@@ -24,11 +24,12 @@ local C = {
 local UI = {C = C, themed = {}, roots = {}, scaleHooks = {}, windows = {}, rows = {}, mods = {}}
 UI.font = Enum.Font.Arial
 UI.semi = Enum.Font.ArialBold
-UI.hue = (4 + 129 / 255) / 6
+UI.defaultAccent = Color3.fromRGB(128, 33, 94)
+UI.hue = UI.defaultAccent:ToHSV()
 UI.touch = S.UserInputService.TouchEnabled
 MR.UI = UI
 
-C.accent = Color3.fromHSV(UI.hue, 1, 1)
+C.accent = UI.defaultAccent
 
 local function autoScale()
     local cam = workspace.CurrentCamera
@@ -54,6 +55,15 @@ end
 function UI.setHue(h)
     UI.hue = h
     C.accent = Color3.fromHSV(h, 1, 1)
+    for _, fn in ipairs(UI.themed) do
+        local ok, err = pcall(fn)
+        if not ok then MR.log("theme", err) end
+    end
+end
+
+function UI.setAccent(color)
+    UI.hue = color:ToHSV()
+    C.accent = color
     for _, fn in ipairs(UI.themed) do
         local ok, err = pcall(fn)
         if not ok then MR.log("theme", err) end
