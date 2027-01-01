@@ -4,7 +4,7 @@ local Cfg = MR.Cfg
 local TS = S.TweenService
 
 Cfg.Cape = {Enabled = false, Length = 4}
-Cfg.JumpFx = {Enabled = false}
+Cfg.JumpFx = {Enabled = false, Size = 1.2, Duration = 1}
 Cfg.Headless = {Enabled = false}
 
 function MR.accent()
@@ -56,24 +56,58 @@ MR.bind(S.RunService.RenderStepped, function()
     m.C0 = CFrame.new(0, torso.Size.Y / 2 - 0.1, torso.Size.Z / 2 + 0.1) * CFrame.Angles(-math.rad(angle), 0, 0)
 end, "cape-swing")
 
-local function ring(pos, color, size, delay)
-    task.delay(delay, function()
-        if not MR.Alive then return end
-        local p = MR.new("Part", {Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Color = color, Transparency = 0.15, Size = Vector3.new(0.25, 1, 1), CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.pi / 2)}, fxFolder)
-        TS:Create(p, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = Vector3.new(0.25, size, size), Transparency = 1}):Play()
-        task.delay(0.6, function() p:Destroy() end)
-    end)
+local jumpRings = {}
+
+local function spawnRing(pos)
+    local c = Cfg.JumpFx
+    if #jumpRings >= 24 then
+        local old = table.remove(jumpRings, 1)
+        pcall(function() old.part:Destroy() end)
+    end
+    local part = MR.new("Part", {Shape = Enum.PartType.Cylinder, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Transparency = 1, Size = Vector3.new(0.05, 1, 1), CFrame = CFrame.new(pos + Vector3.new(0, 0.05, 0)) * CFrame.Angles(0, 0, math.pi / 2)}, fxFolder)
+    local sg = MR.new("SurfaceGui", {Face = Enum.NormalId.Right, CanvasSize = Vector2.new(256, 256), LightInfluence = 0, AlwaysOnTop = false}, part)
+    pcall(function() sg.Brightness = 2.5 end)
+    local haloFrame = MR.new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1}, sg)
+    MR.new("UICorner", {CornerRadius = UDim.new(0.5, 0)}, haloFrame)
+    local haloStroke = MR.new("UIStroke", {Thickness = 20, Transparency = 0.45}, haloFrame)
+    local coreFrame = MR.new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1}, sg)
+    MR.new("UICorner", {CornerRadius = UDim.new(0.5, 0)}, coreFrame)
+    local coreStroke = MR.new("UIStroke", {Thickness = 8, Transparency = 0.05}, coreFrame)
+    jumpRings[#jumpRings + 1] = {part = part, haloStroke = haloStroke, coreStroke = coreStroke, born = os.clock(), max = c.Size * 2.8, life = math.max(0.1, c.Duration)}
 end
+
+MR.bind(S.RunService.RenderStepped, function()
+    local now = os.clock()
+    local col = MR.accent()
+    local core = col:Lerp(Color3.new(1, 1, 1), 0.45)
+    for i = #jumpRings, 1, -1 do
+        local r = jumpRings[i]
+        local age = now - r.born
+        local t = math.min(1, age / r.life)
+        local open = 1 - (1 - t) ^ 3
+        local fade = (1 - t) ^ 2 * math.min(1, age / 0.08)
+        if t >= 1 or fade <= 0.004 or not r.part.Parent then
+            pcall(function() r.part:Destroy() end)
+            table.remove(jumpRings, i)
+        else
+            local radius = r.max * (0.18 + 0.82 * open)
+            r.part.Size = Vector3.new(0.05, radius * 2, radius * 2)
+            local half = (0.025 + 0.02 * r.max / 2.8) * 2.8
+            r.coreStroke.Thickness = math.clamp(half / radius * 256, 2, 40)
+            r.haloStroke.Thickness = math.clamp(half * 4 / radius * 256, 4, 90)
+            r.coreStroke.Color = core
+            r.haloStroke.Color = col
+            r.coreStroke.Transparency = 1 - 0.95 * fade
+            r.haloStroke.Transparency = 1 - 0.55 * fade
+        end
+    end
+end, "jumprings")
 
 local function jumpEffect(hum)
     local root = hum.RootPart
     if not root then return end
     local drop = hum.RigType == Enum.HumanoidRigType.R6 and 3 or (hum.HipHeight + root.Size.Y / 2)
-    local pos = root.Position - Vector3.new(0, drop - 0.1, 0)
-    local col = MR.accent()
-    ring(pos, col, 16, 0)
-    ring(pos, col, 10, 0.08)
-    ring(pos, col, 5, 0.16)
+    spawnRing(root.Position - Vector3.new(0, drop - 0.1, 0))
 end
 
 local jumpHum, jumpConn

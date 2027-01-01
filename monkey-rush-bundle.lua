@@ -972,7 +972,7 @@ local Cfg = MR.Cfg
 local TS = S.TweenService
 
 Cfg.Cape = {Enabled = false, Length = 4}
-Cfg.JumpFx = {Enabled = false}
+Cfg.JumpFx = {Enabled = false, Size = 1.2, Duration = 1}
 Cfg.Headless = {Enabled = false}
 
 function MR.accent()
@@ -1024,24 +1024,58 @@ MR.bind(S.RunService.RenderStepped, function()
     m.C0 = CFrame.new(0, torso.Size.Y / 2 - 0.1, torso.Size.Z / 2 + 0.1) * CFrame.Angles(-math.rad(angle), 0, 0)
 end, "cape-swing")
 
-local function ring(pos, color, size, delay)
-    task.delay(delay, function()
-        if not MR.Alive then return end
-        local p = MR.new("Part", {Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Color = color, Transparency = 0.15, Size = Vector3.new(0.25, 1, 1), CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.pi / 2)}, fxFolder)
-        TS:Create(p, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Size = Vector3.new(0.25, size, size), Transparency = 1}):Play()
-        task.delay(0.6, function() p:Destroy() end)
-    end)
+local jumpRings = {}
+
+local function spawnRing(pos)
+    local c = Cfg.JumpFx
+    if #jumpRings >= 24 then
+        local old = table.remove(jumpRings, 1)
+        pcall(function() old.part:Destroy() end)
+    end
+    local part = MR.new("Part", {Shape = Enum.PartType.Cylinder, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Transparency = 1, Size = Vector3.new(0.05, 1, 1), CFrame = CFrame.new(pos + Vector3.new(0, 0.05, 0)) * CFrame.Angles(0, 0, math.pi / 2)}, fxFolder)
+    local sg = MR.new("SurfaceGui", {Face = Enum.NormalId.Right, CanvasSize = Vector2.new(256, 256), LightInfluence = 0, AlwaysOnTop = false}, part)
+    pcall(function() sg.Brightness = 2.5 end)
+    local haloFrame = MR.new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1}, sg)
+    MR.new("UICorner", {CornerRadius = UDim.new(0.5, 0)}, haloFrame)
+    local haloStroke = MR.new("UIStroke", {Thickness = 20, Transparency = 0.45}, haloFrame)
+    local coreFrame = MR.new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1}, sg)
+    MR.new("UICorner", {CornerRadius = UDim.new(0.5, 0)}, coreFrame)
+    local coreStroke = MR.new("UIStroke", {Thickness = 8, Transparency = 0.05}, coreFrame)
+    jumpRings[#jumpRings + 1] = {part = part, haloStroke = haloStroke, coreStroke = coreStroke, born = os.clock(), max = c.Size * 2.8, life = math.max(0.1, c.Duration)}
 end
+
+MR.bind(S.RunService.RenderStepped, function()
+    local now = os.clock()
+    local col = MR.accent()
+    local core = col:Lerp(Color3.new(1, 1, 1), 0.45)
+    for i = #jumpRings, 1, -1 do
+        local r = jumpRings[i]
+        local age = now - r.born
+        local t = math.min(1, age / r.life)
+        local open = 1 - (1 - t) ^ 3
+        local fade = (1 - t) ^ 2 * math.min(1, age / 0.08)
+        if t >= 1 or fade <= 0.004 or not r.part.Parent then
+            pcall(function() r.part:Destroy() end)
+            table.remove(jumpRings, i)
+        else
+            local radius = r.max * (0.18 + 0.82 * open)
+            r.part.Size = Vector3.new(0.05, radius * 2, radius * 2)
+            local half = (0.025 + 0.02 * r.max / 2.8) * 2.8
+            r.coreStroke.Thickness = math.clamp(half / radius * 256, 2, 40)
+            r.haloStroke.Thickness = math.clamp(half * 4 / radius * 256, 4, 90)
+            r.coreStroke.Color = core
+            r.haloStroke.Color = col
+            r.coreStroke.Transparency = 1 - 0.95 * fade
+            r.haloStroke.Transparency = 1 - 0.55 * fade
+        end
+    end
+end, "jumprings")
 
 local function jumpEffect(hum)
     local root = hum.RootPart
     if not root then return end
     local drop = hum.RigType == Enum.HumanoidRigType.R6 and 3 or (hum.HipHeight + root.Size.Y / 2)
-    local pos = root.Position - Vector3.new(0, drop - 0.1, 0)
-    local col = MR.accent()
-    ring(pos, col, 16, 0)
-    ring(pos, col, 10, 0.08)
-    ring(pos, col, 5, 0.16)
+    spawnRing(root.Position - Vector3.new(0, drop - 0.1, 0))
 end
 
 local jumpHum, jumpConn
@@ -1122,13 +1156,99 @@ local Cfg = MR.Cfg
 local L = S.Lighting
 
 Cfg.Sky = {Enabled = false, Preset = 1}
-Cfg.Music = {Enabled = false, Track = 1, Volume = 50, Loop = true, Sky = true, Lyrics = true, Lyrics3D = true}
+Cfg.Music = {Enabled = false, Track = 1, Volume = 50, Loop = true, Sky = true, Lyrics = true, Lyrics3D = true, Gradient = 35, Emoji = true, Title = true, Stars = true}
 
 local Sky = {users = {}}
 MR.Sky = Sky
 
 local saved
 local cc, atm, atmCreated, dome
+local domeColor = Color3.new(1, 1, 1)
+local lastPaint = 0
+
+local PAL = {
+    top = Color3.fromRGB(255, 79, 176),
+    deep = Color3.fromRGB(194, 24, 107),
+    dusk = Color3.fromRGB(28, 4, 24),
+    night = Color3.fromRGB(8, 3, 16),
+    haze = Color3.fromRGB(60, 10, 48),
+    glow = Color3.fromRGB(255, 79, 176)
+}
+
+local function peepShade(e)
+    local y = 0.72 - e / 60
+    local d = math.max(0, y + 0.83)
+    local col
+    if d < 0.05 then
+        col = PAL.top:Lerp(PAL.deep, d / 0.05)
+    elseif d < 0.3 then
+        col = PAL.deep:Lerp(PAL.dusk, (d - 0.05) / 0.25)
+    else
+        col = PAL.dusk:Lerp(PAL.night, math.min(1, (d - 0.3) / 0.5))
+    end
+    local haze = math.clamp(1 - math.max(0, 0.72 - y) / 0.4, 0, 1)
+    col = col:Lerp(PAL.haze, haze * 0.6)
+    local glow = math.clamp(1 - math.abs(e) / 22, 0, 1) * 0.42
+    return Color3.new(math.min(1, col.R + PAL.glow.R * glow), math.min(1, col.G + PAL.glow.G * glow), math.min(1, col.B + PAL.glow.B * glow))
+end
+
+local RINGS = {-15, -5, 5, 15, 25, 35, 45, 55, 65, 75, 85}
+local SEGS = 24
+local DOME_R = 900
+
+local function buildDome()
+    local model = MR.new("Model", {Name = "MonkeySkyDome"}, nil)
+    local anchor = MR.new("Part", {Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Transparency = 1, Size = Vector3.new(1, 1, 1), CFrame = CFrame.new()}, model)
+    model.PrimaryPart = anchor
+    local rings = {}
+    for ri, e in ipairs(RINGS) do
+        local er = math.rad(e)
+        local ring = {e = e, parts = {}}
+        local w = 2 * DOME_R * math.cos(er) * math.tan(math.rad(180 / SEGS)) * 1.12 + 2
+        local h = 2 * DOME_R * math.tan(math.rad(5.5)) * 1.15
+        for i = 1, SEGS do
+            local az = (i - 0.5) / SEGS * math.pi * 2
+            local pos = Vector3.new(math.cos(er) * math.cos(az), math.sin(er), math.cos(er) * math.sin(az)) * DOME_R
+            ring.parts[i] = MR.new("Part", {Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Size = Vector3.new(w, h, 2), CFrame = CFrame.lookAt(pos, Vector3.zero)}, model)
+        end
+        rings[ri] = ring
+    end
+    local rng = Random.new(11)
+    local stars = {}
+    for i = 1, 140 do
+        local az = rng:NextNumber(0, math.pi * 2)
+        local el = math.rad(rng:NextNumber(-1.5, 86))
+        local sz = rng:NextNumber(3, 8)
+        stars[i] = {part = MR.new("Part", {Shape = Enum.PartType.Ball, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Color = Color3.new(1, 0.9, 0.97), Size = Vector3.new(sz, sz, sz), Position = Vector3.new(math.cos(el) * math.cos(az), math.sin(el), math.cos(el) * math.sin(az)) * (DOME_R - 25)}, model), phase = rng:NextNumber(0, 6.28), speed = rng:NextNumber(0.6, 2.2)}
+    end
+    local bokeh = {}
+    for i = 1, 12 do
+        local az = rng:NextNumber(0, math.pi * 2)
+        local el = math.rad(rng:NextNumber(4, 60))
+        local sz = rng:NextNumber(60, 150)
+        bokeh[i] = {part = MR.new("Part", {Shape = Enum.PartType.Ball, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Transparency = 0.9, Size = Vector3.new(sz, sz, sz), Position = Vector3.new(math.cos(el) * math.cos(az), math.sin(el), math.cos(el) * math.sin(az)) * (DOME_R - 60)}, model), phase = rng:NextNumber(0, 6.28)}
+    end
+    model.Parent = workspace
+    return {model = model, rings = rings, stars = stars, bokeh = bokeh, at = Vector3.zero}
+end
+
+local function paintDome(d, base, grad, level)
+    for _, ring in ipairs(d.rings) do
+        local col = base:Lerp(peepShade(ring.e), grad)
+        for _, p in ipairs(ring.parts) do p.Color = col end
+    end
+    local sc = base:Lerp(Color3.new(1, 1, 1), 0.7)
+    local show = Cfg.Music.Stars and Sky.users.music
+    local t = os.clock()
+    for _, s in ipairs(d.stars) do
+        s.part.Color = sc
+        s.part.Transparency = show and (0.15 + 0.7 * (0.5 + 0.5 * math.sin(t * s.speed + s.phase))) or 1
+    end
+    for _, b in ipairs(d.bokeh) do
+        b.part.Color = base:Lerp(Color3.new(1, 1, 1), 0.25)
+        b.part.Transparency = show and (0.93 - 0.08 * level - 0.03 * math.sin(t * 0.7 + b.phase)) or 1
+    end
+end
 
 local function claim()
     if saved then return end
@@ -1140,8 +1260,7 @@ local function claim()
         ColorShift_Bottom = L.ColorShift_Bottom
     }
     cc = MR.new("ColorCorrectionEffect", {Name = "MonkeyTint"}, L)
-    dome = MR.new("Part", {Name = "MonkeySkyDome", Shape = Enum.PartType.Ball, Size = Vector3.new(2000, 2000, 2000), Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Transparency = 0}, workspace)
-    MR.new("SpecialMesh", {MeshType = Enum.MeshType.Sphere, Scale = Vector3.new(-1, 1, 1)}, dome)
+    dome = buildDome()
     atm = L:FindFirstChildOfClass("Atmosphere")
     if atm then
         atmCreated = false
@@ -1158,7 +1277,12 @@ function Sky.set(owner, p)
     cc.TintColor = Color3.new(1, 1, 1):Lerp(p.tint, p.amount)
     atm.Color = p.atm
     atm.Decay = p.atm
-    dome.Color = p.atm
+    domeColor = p.atm
+    local now = os.clock()
+    if now - lastPaint > 0.08 then
+        lastPaint = now
+        paintDome(dome, p.atm, p.grad or 0, p.level or 0)
+    end
     L.ColorShift_Top = p.atm:Lerp(Color3.new(0, 0, 0), 0.5)
     L.ColorShift_Bottom = p.atm:Lerp(Color3.new(0, 0, 0), 0.5)
     if p.ambient then
@@ -1170,7 +1294,13 @@ end
 
 MR.bind(S.RunService.RenderStepped, function()
     local cam = workspace.CurrentCamera
-    if dome and dome.Parent and cam then dome.CFrame = CFrame.new(cam.CFrame.Position) end
+    if dome and dome.model.Parent and cam then
+        local cp = cam.CFrame.Position
+        if (cp - dome.at).Magnitude > 8 then
+            dome.at = cp
+            dome.model:PivotTo(CFrame.new(cp))
+        end
+    end
 end, "skydome")
 
 function Sky.release(owner)
@@ -1180,7 +1310,7 @@ function Sky.release(owner)
         if k ~= "atm" then L[k] = v end
     end
     if cc then cc:Destroy() end
-    if dome then dome:Destroy() end
+    if dome then dome.model:Destroy() end
     if atmCreated then
         if atm then atm:Destroy() end
     elseif atm and saved.atm then
@@ -1325,7 +1455,52 @@ local function worldFolder()
     return f
 end
 
-local function buildLine(text, yaw)
+local EMOJI = {
+    {"💔", {"heartbreak", "heartbroken", "brokenhearted"}},
+    {"❤️", {"heart", "hearts"}},
+    {"💋", {"kiss", "kisses", "kissing", "kissed"}},
+    {"🤗", {"hug", "hugs", "hold", "holding", "embrace", "cuddle"}},
+    {"💖", {"love", "loved", "lover", "lovers", "loving", "baby", "darling", "honey"}},
+    {"😊", {"shy", "blush", "blushing", "crush", "cute"}},
+    {"😢", {"cry", "cried", "crying", "cries", "tears", "tear", "weep"}},
+    {"😔", {"sad", "lonely", "alone", "pain", "hurt", "hurts", "sorrow", "goodbye"}},
+    {"😂", {"laugh", "laughing", "haha", "funny", "lol", "smile", "smiling"}},
+    {"😈", {"sin", "sins", "sinner", "sinners", "devil", "hell", "evil", "demon", "danger", "dangerous", "wicked"}},
+    {"🔥", {"fire", "burn", "burning", "flame", "flames", "lit", "blaze"}},
+    {"😠", {"angry", "mad", "hate", "rage", "fury"}},
+    {"😮", {"wow", "omg", "shock", "shocked", "crazy", "insane"}},
+    {"😎", {"cool", "swag", "drip", "boss", "flex", "fresh"}},
+    {"💰", {"money", "cash", "rich", "dollar", "dollars", "millionaire", "paid"}},
+    {"⭐", {"star", "stars", "shine", "shining", "sparkle"}},
+    {"🌙", {"moon", "night", "midnight", "tonight", "dream", "dreams", "dreaming"}},
+    {"😴", {"sleep", "sleeping", "tired", "asleep"}},
+    {"🤔", {"think", "thinking", "thought", "wonder", "why", "maybe", "guess"}},
+    {"🎵", {"dance", "dancing", "song", "songs", "music", "sing", "singing", "melody", "beat"}}
+}
+
+local EMOJI_INDEX = {}
+for _, e in ipairs(EMOJI) do
+    for _, w in ipairs(e[2]) do
+        if not EMOJI_INDEX[w] then EMOJI_INDEX[w] = e[1] end
+    end
+end
+
+local function matchEmoji(text)
+    local low = text:lower()
+    if low:find("broken heart", 1, true) or low:find("break my heart", 1, true) then return "💔" end
+    for word in low:gmatch("%a+") do
+        if EMOJI_INDEX[word] then return EMOJI_INDEX[word] end
+    end
+    return nil
+end
+
+local lastEmojiAt = 0
+local emojiRight = true
+local viewYaw
+local titleText
+local titleLineObj
+
+local function buildLine(text, elev, maxStep, withEmoji)
     local chars = {}
     for _, cp in utf8.codes(text) do
         chars[#chars + 1] = utf8.char(cp)
@@ -1333,8 +1508,10 @@ local function buildLine(text, yaw)
     end
     local n = #chars
     if n == 0 then return nil end
+    local er = math.rad(elev)
     local R = 300
-    local step = math.min(2.6, 120 / n)
+    local Rh = R * math.cos(er)
+    local step = math.min(maxStep, 120 / n)
     local w = R * math.rad(step)
     local h = w * 1.7
     local model = MR.new("Model", {Name = "MonkeyLyrics3D"}, nil)
@@ -1342,19 +1519,35 @@ local function buildLine(text, yaw)
     model.PrimaryPart = anchor
     local labels = {}
     local mid = (n + 1) / 2
+    local function glyph(ch, idx, scale)
+        local theta = math.rad((idx - mid) * step)
+        local pos = (CFrame.Angles(0, -theta, 0) * CFrame.new(0, 0, -Rh)).Position + Vector3.new(0, R * math.sin(er), 0)
+        local part = MR.new("Part", {Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Transparency = 1, Size = Vector3.new(w * 1.05 * scale, h * scale, 0.2), CFrame = CFrame.lookAt(pos, Vector3.zero)}, model)
+        local sg = MR.new("SurfaceGui", {Face = Enum.NormalId.Front, CanvasSize = Vector2.new(80, 136), LightInfluence = 0}, part)
+        pcall(function() sg.Brightness = 3 end)
+        local lb = MR.new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = ch, TextScaled = true, Font = Enum.Font.GothamBlack, TextColor3 = Color3.new(1, 1, 1), TextTransparency = 1, TextStrokeTransparency = 1}, sg)
+        labels[#labels + 1] = lb
+        return part
+    end
     for i, ch in ipairs(chars) do
-        if ch ~= " " then
-            local theta = math.rad((i - mid) * step)
-            local pos = (CFrame.Angles(0, -theta, 0) * CFrame.new(0, 0, -R)).Position + Vector3.new(0, R * 0.3, 0)
-            local part = MR.new("Part", {Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Transparency = 1, Size = Vector3.new(w * 1.05, h, 0.2), CFrame = CFrame.lookAt(pos, Vector3.new(0, pos.Y, 0))}, model)
-            local sg = MR.new("SurfaceGui", {Face = Enum.NormalId.Front, CanvasSize = Vector2.new(80, 136), LightInfluence = 0}, part)
-            pcall(function() sg.Brightness = 3 end)
-            labels[#labels + 1] = MR.new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = ch, TextScaled = true, Font = Enum.Font.GothamBlack, TextColor3 = Color3.new(1, 1, 1), TextTransparency = 1}, sg)
+        if ch ~= " " then glyph(ch, i, 1) end
+    end
+    local emoji, emojiLabel
+    if withEmoji and Cfg.Music.Emoji and os.clock() - lastEmojiAt > 5 then
+        local em = matchEmoji(text)
+        if em then
+            lastEmojiAt = os.clock()
+            local idx = emojiRight and (n + 2.2) or -1.2
+            emojiRight = not emojiRight
+            emoji = glyph(em, idx, 1.8)
+            emojiLabel = labels[#labels]
+            emojiLabel.Font = Enum.Font.SourceSans
         end
     end
-    model:PivotTo(CFrame.new(workspace.CurrentCamera.CFrame.Position) * CFrame.Angles(0, yaw, 0))
+    local baseLocal = emoji and emoji.CFrame
+    model:PivotTo(CFrame.new(workspace.CurrentCamera.CFrame.Position) * CFrame.Angles(0, viewYaw or 0, 0))
     model.Parent = worldFolder()
-    return {model = model, labels = labels, yaw = yaw, born = os.clock(), dying = nil}
+    return {model = model, labels = labels, born = os.clock(), dying = nil, emoji = emoji, emojiLabel = emojiLabel, base = baseLocal, anchor = anchor}
 end
 
 local shapes = {}
@@ -1428,6 +1621,9 @@ function music.clearWorld()
     for _, l in ipairs(lines) do pcall(function() l.model:Destroy() end) end
     lines = {}
     worldText = nil
+    titleText = nil
+    titleLineObj = nil
+    viewYaw = nil
     clearShapes()
     if orb then orb:Destroy() orb = nil end
     if halo then halo:Destroy() halo = nil end
@@ -1439,40 +1635,79 @@ local function camYaw(cam)
 end
 
 local lastColor = 0
+local lastFrame = os.clock()
+
+local function wrapPi(x)
+    return (x + math.pi) % (math.pi * 2) - math.pi
+end
+
+local function dieLine(l)
+    if l and not l.dying then l.dying = os.clock() end
+end
 
 local function updateWorld(text, cam, col, level)
+    local now = os.clock()
+    local dt = math.min(now - lastFrame, 0.1)
+    lastFrame = now
+    local target = camYaw(cam)
+    if not viewYaw then viewYaw = target end
+    viewYaw = viewYaw + wrapPi(target - viewYaw) * math.min(1, dt * 2.2)
     if text ~= worldText then
         worldText = text
         for _, l in ipairs(lines) do
-            if not l.dying then l.dying = os.clock() end
+            if not l.title then dieLine(l) end
         end
         if text and text ~= "" then
-            local l = buildLine(text, camYaw(cam))
+            local l = buildLine(text, 28, 2.6, true)
             if l then lines[#lines + 1] = l end
         end
     end
-    local now = os.clock()
+    local wantTitle = Cfg.Music.Title and music.names[Cfg.Music.Track] or nil
+    if wantTitle then wantTitle = wantTitle:gsub("[_]+", " ") end
+    if wantTitle ~= titleText then
+        titleText = wantTitle
+        dieLine(titleLineObj)
+        titleLineObj = nil
+        if titleText and titleText ~= "" then
+            titleLineObj = buildLine(titleText, 22.5, 1.5, false)
+            if titleLineObj then
+                titleLineObj.title = true
+                lines[#lines + 1] = titleLineObj
+            end
+        end
+    end
     local recolor = now - lastColor > 0.08
     if recolor then lastColor = now end
     local pos = cam.CFrame.Position
+    local rot = CFrame.new(pos) * CFrame.Angles(0, viewYaw, 0)
+    local glowCol = Color3.fromHSV((col:ToHSV()), 0.82, 1)
     for i = #lines, 1, -1 do
         local l = lines[i]
         local alpha
         if l.dying then
-            alpha = 1 - math.clamp((now - l.dying) / 0.35, 0, 1)
+            alpha = 1 - math.clamp((now - l.dying) / 0.4, 0, 1)
             if alpha <= 0 then
                 l.model:Destroy()
+                if l == titleLineObj then titleLineObj = nil end
                 table.remove(lines, i)
             end
         else
-            alpha = math.clamp((now - l.born) / 0.35, 0, 1)
+            alpha = math.clamp((now - l.born) / 0.4, 0, 1)
         end
         if alpha and alpha > 0 and l.model.Parent then
-            l.model:PivotTo(CFrame.new(pos) * CFrame.Angles(0, l.yaw, 0))
+            local rise = (1 - alpha) * 0.028 * 300
+            l.model:PivotTo(rot * CFrame.new(0, -rise, 0))
+            if l.emoji and l.base then
+                l.emoji.CFrame = l.anchor.CFrame * l.base * CFrame.new(0, math.sin(now * 2 + l.born) * 2.5, 0)
+            end
             if recolor then
                 for _, lb in ipairs(l.labels) do
                     lb.TextTransparency = 1 - alpha
-                    lb.TextColor3 = col
+                    if lb ~= l.emojiLabel then
+                        lb.TextColor3 = l.title and col:Lerp(Color3.new(1, 1, 1), 0.05) or col
+                        lb.TextStrokeColor3 = glowCol
+                        lb.TextStrokeTransparency = 1 - 0.55 * alpha
+                    end
                 end
             end
         end
@@ -1537,7 +1772,7 @@ MR.bind(S.RunService.RenderStepped, function()
         music.clearWorld()
     end
     if mc.Sky then
-        Sky.set("music", {tint = col, amount = 0.3 + 0.4 * music.level, atm = col})
+        Sky.set("music", {tint = col, amount = 0.3 + 0.4 * music.level, atm = col, grad = mc.Gradient / 100, level = music.level})
         local ok, err = pcall(updateOrb, cam, col, music.level)
         if not ok then MR.log("orb", err) end
         local ok2, err2 = pcall(updateShapes, cam, Color3.fromHSV(hue, 0.55, 1), music.level)
@@ -1851,6 +2086,318 @@ table.insert(MR.Hooks, function()
 end)
 
 return "e05e"
+]=====]
+order[#order + 1] = 'e05f'
+SRC['e05f'] = [=====[local MR = ...
+local S, LP = MR.S, MR.LP
+local Cfg = MR.Cfg
+
+Cfg.Relics = {Enabled = false, Count = 6, Spread = 2.6, Size = 1, Trail = 1, Bounce = 0.6, Drift = 0.5, Style = 1}
+Cfg.Sparks = {Enabled = false, Kills = true, Footsteps = false, Burst = 26, Life = 1.4}
+
+local K = 2.5
+
+local function folder()
+    local f = workspace:FindFirstChild("MonkeyFx")
+    if not f then
+        f = MR.new("Folder", {Name = "MonkeyFx"}, workspace)
+        MR.J:add(f)
+    end
+    return f
+end
+
+local STYLES = {
+    {"Comet", function() return ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(90, 170, 255)) end, Color3.fromRGB(200, 230, 255)},
+    {"Fireball", function() return ColorSequence.new(Color3.fromRGB(255, 230, 120), Color3.fromRGB(255, 60, 20)) end, Color3.fromRGB(255, 150, 50)},
+    {"Rainbow", function()
+        local k = {}
+        for i = 0, 6 do k[#k + 1] = ColorSequenceKeypoint.new(i / 6, Color3.fromHSV(i / 6, 0.8, 1)) end
+        return ColorSequence.new(k)
+    end, Color3.fromRGB(255, 255, 255)},
+    {"Neon", function() local c = MR.accent() return ColorSequence.new(c:Lerp(Color3.new(1, 1, 1), 0.5), c) end, nil},
+    {"Electric", function() return ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(60, 240, 255)) end, Color3.fromRGB(150, 250, 255)},
+    {"Sakura", function() return ColorSequence.new(Color3.fromRGB(255, 220, 235), Color3.fromRGB(255, 110, 170)) end, Color3.fromRGB(255, 170, 205)},
+    {"Void", function() return ColorSequence.new(Color3.fromRGB(190, 90, 255), Color3.fromRGB(20, 0, 40)) end, Color3.fromRGB(150, 60, 230)},
+    {"Aurora", function() return ColorSequence.new({ColorSequenceKeypoint.new(0, Color3.fromRGB(90, 255, 170)), ColorSequenceKeypoint.new(0.5, Color3.fromRGB(70, 200, 255)), ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 90, 255))}) end, Color3.fromRGB(120, 240, 210)}
+}
+MR.RelicStyleCount = #STYLES
+
+function MR.relicStyle(i)
+    return (STYLES[i] or STYLES[1])[1]
+end
+
+local relics = {}
+local rng = Random.new()
+local age = 0
+local acc = 0
+local builtStyle, builtTrail
+
+local function killRelics()
+    for _, r in ipairs(relics) do
+        pcall(function() r.part:Destroy() end)
+        pcall(function() r.halo:Destroy() end)
+    end
+    relics = {}
+    builtStyle, builtTrail = nil, nil
+end
+
+local function rayParams()
+    local p = RaycastParams.new()
+    p.FilterType = Enum.RaycastFilterType.Exclude
+    local ex = {folder()}
+    if LP.Character then ex[#ex + 1] = LP.Character end
+    local zs = workspace:FindFirstChild("Zombie Storage")
+    if zs then ex[#ex + 1] = zs end
+    p.FilterDescendantsInstances = ex
+    p.IgnoreWater = true
+    return p
+end
+
+local function newRelic(delay)
+    local style = STYLES[Cfg.Relics.Style] or STYLES[1]
+    local c = Cfg.Relics
+    local size = 0.3 * K * 0.5 * c.Size * 2
+    local part = MR.new("Part", {Shape = Enum.PartType.Ball, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Size = Vector3.new(size, size, size), Color = style[3] or MR.accent(), Transparency = 1}, folder())
+    local halo = MR.new("Part", {Shape = Enum.PartType.Ball, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Size = Vector3.new(size * 2.4, size * 2.4, size * 2.4), Color = style[3] or MR.accent(), Transparency = 1}, folder())
+    local a0 = MR.new("Attachment", {Position = Vector3.new(0, size * 0.4, 0)}, part)
+    local a1 = MR.new("Attachment", {Position = Vector3.new(0, -size * 0.4, 0)}, part)
+    local tr = MR.new("Trail", {Attachment0 = a0, Attachment1 = a1, Lifetime = 0.55 * c.Trail, LightEmission = 1, LightInfluence = 0, FaceCamera = true, Color = style[2](), Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1)}), WidthScale = NumberSequence.new({NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0)}), Enabled = false}, part)
+    return {part = part, halo = halo, trail = tr, placed = false, wakeAt = age + delay, orbit = 0.55 + 0.45 * rng:NextNumber(), lift = rng:NextNumber(), grain = 0.82 + 0.3 * rng:NextNumber(), phase = rng:NextNumber() * math.pi * 2, pos = Vector3.zero, last = Vector3.zero, vel = Vector3.zero, size = size, born = 0}
+end
+
+local function place(r, root)
+    local c = Cfg.Relics
+    local ang = rng:NextNumber() * math.pi * 2
+    local radius = c.Spread * K * r.orbit
+    local base = root.Position - Vector3.new(0, 3, 0)
+    r.pos = base + Vector3.new(math.cos(ang) * radius, 0.15 * K, math.sin(ang) * radius)
+    r.last = r.pos
+    r.vel = Vector3.new(-math.sin(ang) * 0.03, 0.14 + 0.08 * rng:NextNumber(), math.cos(ang) * 0.03) * K
+    r.placed = true
+    r.born = os.clock()
+    r.trail.Enabled = false
+    task.defer(function()
+        if r.trail.Parent then r.trail.Enabled = true end
+    end)
+end
+
+local function stepRelic(r, root, hum, moveV, params)
+    local c = Cfg.Relics
+    if not r.placed then
+        if age < r.wakeAt then return end
+        place(r, root)
+    end
+    r.last = r.pos
+    local feet = root.Position - Vector3.new(0, 3, 0)
+    local d = r.pos - feet
+    local flat = Vector3.new(d.X, 0, d.Z)
+    local flatM = flat.Magnitude
+    local height = 5
+    local hover = feet.Y + (0.35 + r.lift * (height / K + 0.2)) * K + 0.16 * K * math.sin((age + r.phase * 16) * 0.045)
+    local leash = c.Spread * K * 3 + 8 * K
+    if flatM > leash or math.abs(r.pos.Y - hover) > leash then
+        place(r, root)
+        return
+    end
+    local n = flatM > 1e-4 and flat / flatM or Vector3.new(1, 0, 0)
+    local pull = (c.Spread * K * r.orbit - flatM) * 0.012
+    local swirl = c.Drift * 0.0025 * K
+    local v = r.vel
+    local vx = v.X + n.X * pull - n.Z * swirl + moveV.X * 0.035
+    local vz = v.Z + n.Z * pull + n.X * swirl + moveV.Z * 0.035
+    local w = (age + r.phase * 20) * 0.06
+    vx = vx + math.sin(w) * 0.003 * K
+    vz = vz + math.cos(w * 1.31) * 0.003 * K
+    local vy = v.Y - 0.016 * K
+    local sink = hover - r.pos.Y
+    if sink > 0 then vy = vy + math.min(sink, 1.5 * K) * 0.045 end
+    local nv = Vector3.new(vx, vy, vz) * 0.982
+    local sp = nv.Magnitude
+    local maxS = 0.9 * K
+    if sp > maxS then nv = nv * (maxS / sp) end
+    local half = r.size * r.grain * 0.5
+    if sp > 1e-4 then
+        local dist = nv.Magnitude + half
+        local hit = workspace:Raycast(r.pos, nv.Unit * dist, params)
+        if hit then
+            local nrm = hit.Normal
+            nv = nv - (1 + c.Bounce) * nv:Dot(nrm) * nrm
+            if nrm.Y > 0.5 then nv = Vector3.new(nv.X * 0.86, nv.Y, nv.Z * 0.86) end
+            r.pos = hit.Position + nrm * (half + 0.05)
+        else
+            r.pos = r.pos + nv
+        end
+    end
+    r.vel = nv
+end
+
+local function knock(a, b)
+    if not (a.placed and b.placed) then return end
+    local d = b.pos - a.pos
+    local reach = Cfg.Relics.Size * 0.3 * K * (a.grain + b.grain) * 0.5 * 0.95
+    local m = d.Magnitude
+    if m >= reach or m < 1e-4 then return end
+    local n = d / m
+    local push = (reach - m) * 0.5
+    a.pos = a.pos - n * push
+    b.pos = b.pos + n * push
+    local closing = (a.vel - b.vel):Dot(n)
+    if closing > 0 then
+        local imp = closing * (1 + Cfg.Relics.Bounce) * 0.5
+        a.vel = a.vel - n * imp
+        b.vel = b.vel + n * imp
+    end
+end
+
+local lastPos
+local moveV = Vector3.zero
+
+MR.bind(S.RunService.Heartbeat, function(dt)
+    local c = Cfg.Relics
+    local hum, char = MR.humanoid()
+    local root = char and MR.rootOf(char)
+    if not c.Enabled or not root then
+        if #relics > 0 then killRelics() end
+        lastPos = nil
+        return
+    end
+    if builtStyle ~= c.Style or builtTrail ~= c.Trail then
+        killRelics()
+        builtStyle, builtTrail = c.Style, c.Trail
+    end
+    local want = math.clamp(math.floor(c.Count + 0.5), 1, 32)
+    while #relics < want do relics[#relics + 1] = newRelic((#relics) * 3) end
+    while #relics > want do
+        local r = table.remove(relics)
+        r.part:Destroy()
+        r.halo:Destroy()
+    end
+    acc = acc + math.min(dt, 0.1)
+    local params
+    while acc >= 0.05 do
+        acc = acc - 0.05
+        age = age + 1
+        params = params or rayParams()
+        local p = root.Position
+        if lastPos then
+            local dv = (p - lastPos)
+            moveV = Vector3.new(dv.X, 0, dv.Z) / K * 0.5
+        end
+        lastPos = p
+        for _, r in ipairs(relics) do stepRelic(r, root, hum, moveV, params) end
+        for i = 1, #relics do
+            for j = i + 1, #relics do knock(relics[i], relics[j]) end
+        end
+    end
+    local alpha = acc / 0.05
+    local t = os.clock()
+    for _, r in ipairs(relics) do
+        if r.placed then
+            local fade = math.clamp((t - r.born) / 0.6, 0, 1)
+            local p = r.last:Lerp(r.pos, alpha)
+            r.part.Position = p
+            r.halo.Position = p
+            r.part.Transparency = 1 - fade * 0.95
+            r.halo.Transparency = 1 - fade * 0.15
+            if Cfg.Relics.Style == 3 then
+                local col = Color3.fromHSV((t * 0.25 + r.phase) % 1, 0.7, 1)
+                r.part.Color = col
+                r.halo.Color = col
+            elseif Cfg.Relics.Style == 4 then
+                local col = MR.accent():Lerp(Color3.new(1, 1, 1), 0.4)
+                r.part.Color = col
+                r.halo.Color = col
+            end
+        end
+    end
+end, "relics")
+
+local sparks = {}
+local MAXSP = 240
+local GLYPHS = {"✦", "✧", "✶", "✺"}
+
+local function sparkBurst(pos, n, life)
+    local col = MR.accent()
+    local f = folder()
+    for _ = 1, n do
+        if #sparks >= MAXSP then
+            local old = table.remove(sparks, 1)
+            pcall(function() old.part:Destroy() end)
+        end
+        local anchor = MR.new("Part", {Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Transparency = 1, Size = Vector3.new(0.2, 0.2, 0.2), Position = pos}, f)
+        local bb = MR.new("BillboardGui", {Size = UDim2.fromOffset(34, 34), AlwaysOnTop = false, LightInfluence = 0}, anchor)
+        local lb = MR.new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = GLYPHS[rng:NextInteger(1, #GLYPHS)], TextScaled = true, Font = Enum.Font.GothamBlack, TextColor3 = col:Lerp(Color3.new(1, 1, 1), rng:NextNumber(0, 0.6)), TextStrokeColor3 = col, TextStrokeTransparency = 0.5}, bb)
+        local a = rng:NextNumber(0, math.pi * 2)
+        local up = rng:NextNumber(0.2, 1)
+        local spd = rng:NextNumber(6, 16)
+        sparks[#sparks + 1] = {part = anchor, label = lb, vel = Vector3.new(math.cos(a) * (1 - up * 0.5), up, math.sin(a) * (1 - up * 0.5)) * spd, born = os.clock(), life = life * rng:NextNumber(0.6, 1.1)}
+    end
+end
+
+MR.bind(S.RunService.Heartbeat, function(dt)
+    local now = os.clock()
+    for i = #sparks, 1, -1 do
+        local s = sparks[i]
+        local t = (now - s.born) / s.life
+        if t >= 1 or not s.part.Parent then
+            pcall(function() s.part:Destroy() end)
+            table.remove(sparks, i)
+        else
+            s.vel = s.vel * (1 - 1.8 * dt) - Vector3.new(0, 14 * dt, 0)
+            s.part.Position = s.part.Position + s.vel * dt
+            s.label.TextTransparency = t * t
+            s.label.TextStrokeTransparency = 0.5 + 0.5 * t
+        end
+    end
+end, "sparks")
+
+local watched = setmetatable({}, {__mode = "k"})
+
+local function watchZombie(z)
+    if watched[z] then return end
+    local hum = z:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    watched[z] = true
+    local root = z:FindFirstChild("HumanoidRootPart") or z.PrimaryPart
+    local c = hum.Died:Connect(function()
+        if Cfg.Sparks.Enabled and Cfg.Sparks.Kills and root and root.Parent then
+            sparkBurst(root.Position, math.floor(Cfg.Sparks.Burst + 0.5), Cfg.Sparks.Life)
+        end
+    end)
+    MR.J:add(c)
+end
+
+MR.loop(1, function()
+    if not Cfg.Sparks.Enabled then return end
+    local zs = workspace:FindFirstChild("Zombie Storage")
+    if not zs then return end
+    for _, z in ipairs(zs:GetChildren()) do
+        if z:IsA("Model") then pcall(watchZombie, z) end
+    end
+end, "sparkwatch")
+
+local stepAt = 0
+
+MR.loop(0.05, function()
+    local c = Cfg.Sparks
+    if not (c.Enabled and c.Footsteps) then return end
+    local hum, char = MR.humanoid()
+    local root = char and MR.rootOf(char)
+    if not hum or not root then return end
+    if hum.MoveDirection.Magnitude < 0.1 or hum.FloorMaterial == Enum.Material.Air then return end
+    local now = os.clock()
+    if now - stepAt < 0.12 then return end
+    stepAt = now
+    sparkBurst(root.Position - Vector3.new(0, 2.8, 0), 1, c.Life * 0.6)
+end, "sparksteps")
+
+table.insert(MR.Hooks, function()
+    killRelics()
+    for _, s in ipairs(sparks) do pcall(function() s.part:Destroy() end) end
+    sparks = {}
+end)
+
+return "e05f"
 ]=====]
 order[#order + 1] = 'e06'
 SRC['e06'] = [=====[local MR = ...
@@ -2770,7 +3317,22 @@ grav:slider("Gravity", 10, 300, Cfg.Gravity.Value, function(v) Cfg.Gravity.Value
 
 local cape = Cosmetics:module("Cape", function(on) Cfg.Cape.Enabled = on end)
 cape:slider("Length", 2, 7, Cfg.Cape.Length, function(v) Cfg.Cape.Length = v end, 0.5)
-local jumpMod = Cosmetics:module("Jump Effect", function(on) Cfg.JumpFx.Enabled = on end)
+local jumpMod = Cosmetics:module("Jump Circles", function(on) Cfg.JumpFx.Enabled = on end)
+jumpMod:slider("Size", 0.5, 3, Cfg.JumpFx.Size, function(v) Cfg.JumpFx.Size = v end, 0.1)
+jumpMod:slider("Duration", 0.3, 3, Cfg.JumpFx.Duration, function(v) Cfg.JumpFx.Duration = v end, 0.1)
+local relMod = Cosmetics:module("Floating Relics", function(on) Cfg.Relics.Enabled = on end)
+relMod:slider("Style", 1, MR.RelicStyleCount, Cfg.Relics.Style, function(v) Cfg.Relics.Style = math.floor(v + 0.5) end, 1, function(v) return MR.relicStyle(math.floor(v + 0.5)) end)
+relMod:slider("Count", 1, 32, Cfg.Relics.Count, function(v) Cfg.Relics.Count = math.floor(v + 0.5) end, 1)
+relMod:slider("Size", 0.5, 2.5, Cfg.Relics.Size, function(v) Cfg.Relics.Size = v end, 0.1)
+relMod:slider("Spread", 1.2, 6, Cfg.Relics.Spread, function(v) Cfg.Relics.Spread = v end, 0.1)
+relMod:slider("Trail length", 0.2, 3, Cfg.Relics.Trail, function(v) Cfg.Relics.Trail = v end, 0.1)
+relMod:slider("Bounce", 0.1, 0.95, Cfg.Relics.Bounce, function(v) Cfg.Relics.Bounce = v end, 0.05)
+relMod:slider("Drift", 0, 2.5, Cfg.Relics.Drift, function(v) Cfg.Relics.Drift = v end, 0.1)
+local spkMod = Cosmetics:module("Sparks", function(on) Cfg.Sparks.Enabled = on end)
+spkMod:toggle("Zombie kill burst", Cfg.Sparks.Kills, function(v) Cfg.Sparks.Kills = v end)
+spkMod:toggle("Footsteps", Cfg.Sparks.Footsteps, function(v) Cfg.Sparks.Footsteps = v end)
+spkMod:slider("Burst size", 4, 80, Cfg.Sparks.Burst, function(v) Cfg.Sparks.Burst = v end, 1)
+spkMod:slider("Lifetime", 0.3, 4, Cfg.Sparks.Life, function(v) Cfg.Sparks.Life = v end, 0.1)
 Cosmetics:module("Glow", function(on) Cfg.Glow.Enabled = on end)
 Cosmetics:module("Headless", function(on) Cfg.Headless.Enabled = on end)
 
@@ -2798,6 +3360,10 @@ end)
 mus:slider("Volume", 0, 100, Cfg.Music.Volume, function(v) Cfg.Music.Volume = v end, 5)
 mus:toggle("Loop", Cfg.Music.Loop, function(v) Cfg.Music.Loop = v end)
 mus:toggle("Sky reacts to music", Cfg.Music.Sky, function(v) Cfg.Music.Sky = v end)
+mus:slider("Sky gradient", 0, 100, Cfg.Music.Gradient, function(v) Cfg.Music.Gradient = v end, 5)
+mus:toggle("Stars and bokeh", Cfg.Music.Stars, function(v) Cfg.Music.Stars = v end)
+mus:toggle("Lyric emoji", Cfg.Music.Emoji, function(v) Cfg.Music.Emoji = v end)
+mus:toggle("Song title in sky", Cfg.Music.Title, function(v) Cfg.Music.Title = v end)
 mus:toggle("3D lyrics in sky", Cfg.Music.Lyrics3D, function(v) Cfg.Music.Lyrics3D = v end)
 mus:toggle("Show lyrics", Cfg.Music.Lyrics, function(v) Cfg.Music.Lyrics = v end)
 mus:button("Next track", function()
