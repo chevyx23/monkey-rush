@@ -2504,16 +2504,14 @@ table.insert(MR.Hooks, releaseStuck)
 
 return "e05g"
 ]=====]
-order[#order + 1] = 'e05h'
-SRC['e05h'] = [=====[local MR = ...
+order[#order + 1] = 'e05i'
+SRC['e05i'] = [=====[local MR = ...
 local S, LP = MR.S, MR.LP
 local Cfg = MR.Cfg
 
-Cfg.Coins = {Enabled = false, Range = 150, Mode = 2, Tap = 0.35, Delay = 0.4}
-
-local drops = {}
-local collectRemote
-local dropConn
+Cfg.HitFx = {Enabled = false, Amount = 3, Size = 0.4}
+Cfg.Grade = {Enabled = false, Saturation = 0.25, Contrast = 0.1, Brightness = 0, Tint = 0.15}
+Cfg.MotionBlur = {Enabled = false, Strength = 0.5}
 
 local function fx()
     local f = workspace:FindFirstChild("MonkeyFx")
@@ -2524,292 +2522,124 @@ local function fx()
     return f
 end
 
-local dbg = {}
-local dbgDirty = false
+local rng = Random.new()
+local sparks = {}
+local MAXSP = 90
+local lastHit = setmetatable({}, {__mode = "k"})
+local watched = setmetatable({}, {__mode = "k"})
 
-local function note(text)
-    if #dbg >= 120 then return end
-    dbg[#dbg + 1] = string.format("%.2f ", os.clock()) .. text
-    dbgDirty = true
-end
-
-local function rootDist(pos)
-    local _, char = MR.humanoid()
-    local r = char and MR.rootOf(char)
-    if not r then return -1 end
-    return math.floor((r.Position - pos).Magnitude * 10) / 10
-end
-
-MR.loop(2, function()
-    if not dbgDirty then return end
-    dbgDirty = false
-    pcall(function()
-        if writefile then
-            if makefolder and isfolder and not isfolder("MonkeyRush") then makefolder("MonkeyRush") end
-            writefile("MonkeyRush/coin-debug.txt", table.concat(dbg, "\n"))
+local function burst(pos, n)
+    local col = MR.accent()
+    local size = Cfg.HitFx.Size
+    for _ = 1, n do
+        if #sparks >= MAXSP then
+            local old = table.remove(sparks, 1)
+            pcall(function() old.part:Destroy() end)
         end
+        local p = MR.new("Part", {Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Size = Vector3.new(size, size, size * 2.4), Color = col:Lerp(Color3.new(1, 1, 1), rng:NextNumber(0, 0.6)), CFrame = CFrame.new(pos)}, fx())
+        local dir = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(0.1, 1), rng:NextNumber(-1, 1))
+        if dir.Magnitude < 0.05 then dir = Vector3.new(0, 1, 0) end
+        sparks[#sparks + 1] = {part = p, vel = dir.Unit * rng:NextNumber(10, 24), born = os.clock(), life = rng:NextNumber(0.3, 0.6)}
+    end
+end
+
+local function watchZombie(z)
+    if watched[z] then return end
+    local hum = z:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    watched[z] = true
+    local last = hum.Health
+    local c = hum.HealthChanged:Connect(function(h)
+        local dropped = h < last
+        last = h
+        if not dropped or not Cfg.HitFx.Enabled then return end
+        local now = os.clock()
+        if lastHit[z] and now - lastHit[z] < 0.09 then return end
+        lastHit[z] = now
+        local root = z:FindFirstChild("HumanoidRootPart") or z.PrimaryPart
+        if root then burst(root.Position + Vector3.new(0, 1, 0), math.floor(Cfg.HitFx.Amount + 0.5)) end
     end)
-end, "coindbg")
-
-local goldSrc, goldKind, goldLast
-
-local function goldMatch(name)
-    local low = string.lower(name)
-    return string.find(low, "gold", 1, true) or string.find(low, "coin", 1, true) or string.find(low, "cash", 1, true) or string.find(low, "money", 1, true)
-end
-
-local function findGold()
-    local ls = LP:FindFirstChild("leaderstats")
-    if ls then
-        for _, v in ipairs(ls:GetChildren()) do
-            if v:IsA("ValueBase") and goldMatch(v.Name) then return v, "value" end
-        end
-    end
-    for k, v in pairs(LP:GetAttributes()) do
-        if type(v) == "number" and goldMatch(k) then return k, "attr" end
-    end
-    local pg = LP:FindFirstChild("PlayerGui")
-    if pg then
-        for _, d in ipairs(pg:GetDescendants()) do
-            if d:IsA("TextLabel") and goldMatch(d.Name) and string.find(d.Text, "%d") then return d, "label" end
-        end
-    end
-    return nil
-end
-
-local function readGold()
-    if goldKind == "value" then return goldSrc.Value end
-    if goldKind == "attr" then return LP:GetAttribute(goldSrc) end
-    if goldKind == "label" then return goldSrc.Text end
-end
-
-MR.loop(0.5, function()
-    if not goldSrc then
-        goldSrc, goldKind = findGold()
-        if goldSrc then
-            note("GOLD source " .. goldKind .. " " .. (typeof(goldSrc) == "Instance" and goldSrc:GetFullName() or tostring(goldSrc)))
-            goldLast = readGold()
-            note("GOLD start " .. tostring(goldLast))
-        end
-        return
-    end
-    if typeof(goldSrc) == "Instance" and not goldSrc.Parent then
-        goldSrc = nil
-        return
-    end
-    local now = readGold()
-    if now ~= goldLast then
-        note("GOLD " .. tostring(goldLast) .. " -> " .. tostring(now))
-        goldLast = now
-    end
-end, "goldprobe")
-
-local hookOld
-
-local function hookHandler(self, ...)
-    if collectRemote and self == collectRemote and MR.Alive then
-        local m = getnamecallmethod()
-        if m == "FireServer" and not checkcaller() then
-            local n = select("#", ...)
-            local id = ...
-            local d = type(id) == "string" and drops[id]
-            if d then
-                local near = -1
-                local _, ch = MR.humanoid()
-                local rt = ch and MR.rootOf(ch)
-                local gf = workspace:FindFirstChild("GoldDrops")
-                if rt and gf then
-                    for _, p in ipairs(gf:GetChildren()) do
-                        if p:IsA("BasePart") then
-                            local m = (p.Position - rt.Position).Magnitude
-                            if near < 0 or m < near then near = m end
-                        end
-                    end
-                end
-                note("GAME fire " .. id .. " args=" .. n .. " since drop=" .. string.format("%.2f", os.clock() - d.at) .. " distDrop=" .. rootDist(d.pos) .. " nearestCoinPart=" .. string.format("%.1f", near) .. " ours=" .. tostring(d.tries > 0) .. " done=" .. tostring(d.done))
-            else
-                note("GAME fire unknown id args=" .. n)
-            end
-            if MR.Caps.setnc then pcall(setnamecallmethod, m) end
-        end
-    end
-    return hookOld(self, ...)
+    MR.J:add(c)
 end
 
 MR.loop(1, function()
-    local rf = S.ReplicatedStorage:FindFirstChild("Remotes")
-    if not rf then return end
-    local cr = rf:FindFirstChild("CollectGold")
-    if cr and cr:IsA("RemoteEvent") then collectRemote = cr end
-    if not MR.remoteListed then
-        MR.remoteListed = true
-        local names = {}
-        for _, r in ipairs(rf:GetChildren()) do names[#names + 1] = r.ClassName .. ":" .. r.Name end
-        note("REMOTES " .. table.concat(names, ", "))
+    if not Cfg.HitFx.Enabled then return end
+    local zs = workspace:FindFirstChild("Zombie Storage")
+    if not zs then return end
+    for _, z in ipairs(zs:GetChildren()) do
+        if z:IsA("Model") then pcall(watchZombie, z) end
     end
-    if not hookOld and collectRemote and MR.Caps.hookmeta then
-        pcall(function()
-            hookOld = hookmetamethod(game, "__namecall", type(newcclosure) == "function" and newcclosure(hookHandler) or hookHandler)
-        end)
-    end
-    local gd = rf:FindFirstChild("GoldDropped")
-    if gd and gd:IsA("RemoteEvent") and not dropConn then
-        dropConn = gd.OnClientEvent:Connect(function(id, amount, pos)
-            if type(id) == "string" and typeof(pos) == "Vector3" then
-                drops[id] = {id = id, amount = amount, pos = pos, at = os.clock(), tries = 0, nextAt = 0}
-                note("DROP " .. id .. " amount=" .. tostring(amount) .. " dist=" .. rootDist(pos))
-            end
-        end)
-        MR.J:add(dropConn)
-    end
-end, "coinremote")
+end, "hitwatch")
 
-local function collect(d)
-    d.tries = d.tries + 1
-    d.nextAt = os.clock() + 1.2
-    if collectRemote then
-        pcall(function() collectRemote:FireServer(d.id) end)
-        note("OURS fire " .. d.id .. " try=" .. d.tries .. " mode=" .. Cfg.Coins.Mode .. " dist=" .. rootDist(d.pos))
-    end
-    if d.tries >= 3 then d.done = true end
-end
-
-MR.loop(0.15, function()
-    local c = Cfg.Coins
-    if not c.Enabled then
-        if next(drops) then drops = {} end
-        return
-    end
-    local hum, char = MR.humanoid()
-    local root = char and MR.rootOf(char)
-    if not root or not collectRemote then return end
+MR.bind(S.RunService.Heartbeat, function(dt)
     local now = os.clock()
-    local here = root.Position
-    local list = {}
-    for id, d in pairs(drops) do
-        if now - d.at > 150 then
-            drops[id] = nil
-        elseif not d.done and now - d.at >= c.Delay and now >= d.nextAt and (d.pos - here).Magnitude <= c.Range then
-            list[#list + 1] = d
+    for i = #sparks, 1, -1 do
+        local s = sparks[i]
+        local t = (now - s.born) / s.life
+        if t >= 1 or not s.part.Parent then
+            pcall(function() s.part:Destroy() end)
+            table.remove(sparks, i)
+        else
+            s.vel = s.vel - Vector3.new(0, 30 * dt, 0)
+            local np = s.part.Position + s.vel * dt
+            s.part.CFrame = CFrame.lookAt(np, np + s.vel)
+            s.part.Transparency = t * t
         end
     end
-    if #list == 0 then return end
-    if c.Mode == 1 then
-        for _, d in ipairs(list) do collect(d) end
-        return
-    end
-    table.sort(list, function(x, y) return (x.pos - here).Magnitude < (y.pos - here).Magnitude end)
-    local spots = {}
-    for _, d in ipairs(list) do
-        local hit
-        for _, sp in ipairs(spots) do
-            if (sp.pos - d.pos).Magnitude < 6 then
-                hit = sp
-                break
-            end
+end, "hitsparks")
+
+local grade
+local blur
+local lastLook
+local smooth = 0
+
+MR.bind(S.RunService.RenderStepped, function(dt)
+    local g = Cfg.Grade
+    if g.Enabled then
+        if not grade or not grade.Parent then
+            grade = MR.new("ColorCorrectionEffect", {Name = "MonkeyGrade"}, S.Lighting)
         end
-        if hit then
-            hit.ids[#hit.ids + 1] = d
-        elseif #spots < 4 then
-            spots[#spots + 1] = {pos = d.pos, ids = {d}}
-        end
+        grade.Saturation = g.Saturation
+        grade.Contrast = g.Contrast
+        grade.Brightness = g.Brightness
+        grade.TintColor = Color3.new(1, 1, 1):Lerp(MR.accent(), g.Tint)
+    elseif grade then
+        grade:Destroy()
+        grade = nil
     end
-    local home = root.CFrame
+    local m = Cfg.MotionBlur
     local cam = workspace.CurrentCamera
-    local pin
-    if cam then
-        pin = Instance.new("Part")
-        pin.Anchored = true
-        pin.CanCollide = false
-        pin.CanQuery = false
-        pin.CanTouch = false
-        pin.Transparency = 1
-        pin.Size = Vector3.new(1, 1, 1)
-        pin.CFrame = root.CFrame
-        pin.Parent = fx()
-        cam.CameraSubject = pin
-        for _, p in ipairs(char:GetDescendants()) do
-            if p:IsA("BasePart") then pcall(function() p.LocalTransparencyModifier = 1 end) end
+    if m.Enabled and cam then
+        if not blur or not blur.Parent then
+            blur = MR.new("BlurEffect", {Name = "MonkeyMotion", Size = 0}, S.Lighting)
+        end
+        local look = cam.CFrame.LookVector
+        if lastLook and dt > 0 then
+            local dot = math.clamp(look:Dot(lastLook), -1, 1)
+            local deg = math.deg(math.acos(dot)) / dt
+            local target = math.clamp((deg - 40) * 0.04 * m.Strength * 2, 0, 22)
+            smooth = smooth + (target - smooth) * math.min(1, dt * 12)
+            blur.Size = smooth
+        end
+        lastLook = look
+    else
+        lastLook = nil
+        smooth = 0
+        if blur then
+            blur:Destroy()
+            blur = nil
         end
     end
-    for _, sp in ipairs(spots) do
-        pcall(function()
-            root.CFrame = CFrame.new(sp.pos + Vector3.new(0, 2, 0))
-            root.AssemblyLinearVelocity = Vector3.zero
-        end)
-        task.wait(c.Tap * 0.5)
-        local gf = workspace:FindFirstChild("GoldDrops")
-        if gf and firetouchinterest then
-            for _, p in ipairs(gf:GetChildren()) do
-                if p:IsA("BasePart") and (p.Position - sp.pos).Magnitude < 40 then
-                    pcall(firetouchinterest, root, p, 0)
-                    pcall(firetouchinterest, root, p, 1)
-                end
-            end
-        end
-        task.wait(c.Tap * 0.5)
-        local before = goldKind == "attr" and LP:GetAttribute(goldSrc) or nil
-        local credited = false
-        local attempts = 0
-        for _ = 1, 3 do
-            attempts = attempts + 1
-            for _, d in ipairs(sp.ids) do
-                if attempts == 1 then
-                    collect(d)
-                elseif collectRemote then
-                    pcall(function() collectRemote:FireServer(d.id) end)
-                end
-            end
-            task.wait(0.18)
-            if before == nil then break end
-            local nowGold = LP:GetAttribute(goldSrc)
-            if type(nowGold) == "number" and type(before) == "number" and nowGold > before then
-                credited = true
-                break
-            end
-        end
-        note("SPOT ids=" .. #sp.ids .. " attempts=" .. attempts .. " credited=" .. tostring(credited))
-        if credited then
-            for _, d in ipairs(sp.ids) do d.done = true end
-        end
-        task.wait(0.03)
-    end
-    pcall(function()
-        root.CFrame = home
-        root.AssemblyLinearVelocity = Vector3.zero
-    end)
-    if pin then
-        if cam and hum and hum.Parent then cam.CameraSubject = hum end
-        pin:Destroy()
-        for _, p in ipairs(char:GetDescendants()) do
-            if p:IsA("BasePart") then pcall(function() p.LocalTransparencyModifier = 0 end) end
-        end
-    end
-end, "coins")
+end, "gradeblur")
 
-function MR.coinScan()
-    local lines = {"remote=" .. tostring(collectRemote ~= nil), "listening=" .. tostring(dropConn ~= nil)}
-    local n = 0
-    local now = os.clock()
-    for id, d in pairs(drops) do
-        n = n + 1
-        if n <= 30 then
-            lines[#lines + 1] = id .. " amount=" .. tostring(d.amount) .. " age=" .. string.format("%.1f", now - d.at) .. " tries=" .. d.tries
-        end
-    end
-    lines[#lines + 1] = "tracked=" .. n
-    local text = table.concat(lines, "\n")
-    pcall(function()
-        if writefile then
-            if makefolder and isfolder and not isfolder("MonkeyRush") then makefolder("MonkeyRush") end
-            writefile("MonkeyRush/coin-scan.txt", text)
-        end
-    end)
-    if MR.Notify then MR.Notify("Coins", n .. " drops tracked", false, 3) end
-    return text
-end
+table.insert(MR.Hooks, function()
+    if grade then pcall(function() grade:Destroy() end) end
+    if blur then pcall(function() blur:Destroy() end) end
+    for _, s in ipairs(sparks) do pcall(function() s.part:Destroy() end) end
+    sparks = {}
+end)
 
-return "e05h"
+return "e05i"
 ]=====]
 order[#order + 1] = 'e06'
 SRC['e06'] = [=====[local MR = ...
@@ -3701,6 +3531,9 @@ camLock:slider("Smoothness", 5, 100, Cfg.CamLock.Smooth, function(v) Cfg.CamLock
 camLock:slider("Range", 0, 500, Cfg.CamLock.Range, function(v) Cfg.CamLock.Range = v end, 10, function(v) return v == 0 and "unlimited" or tostring(v) end)
 Combat:module("Face Target", function(on) Cfg.FaceTarget.Enabled = on end)
 
+local hitMod = Visuals:module("Hit Particles", function(on) Cfg.HitFx.Enabled = on end)
+hitMod:slider("Amount", 1, 8, Cfg.HitFx.Amount, function(v) Cfg.HitFx.Amount = math.floor(v + 0.5) end, 1)
+hitMod:slider("Size", 0.2, 1.2, Cfg.HitFx.Size, function(v) Cfg.HitFx.Size = v end, 0.1)
 Visuals:module("ESP", function(on) Cfg.Visual.ESP = on end)
 Visuals:module("Tracers", function(on) Cfg.Visual.Tracers = on end)
 Visuals:module("NameTags", function(on) Cfg.Visual.NameTags = on end)
@@ -3755,6 +3588,13 @@ spkMod:slider("Lifetime", 0.3, 4, Cfg.Sparks.Life, function(v) Cfg.Sparks.Life =
 Cosmetics:module("Glow", function(on) Cfg.Glow.Enabled = on end)
 Cosmetics:module("Headless", function(on) Cfg.Headless.Enabled = on end)
 
+local gradeMod = World:module("Color Grading", function(on) Cfg.Grade.Enabled = on end)
+gradeMod:slider("Saturation", -1, 2, Cfg.Grade.Saturation, function(v) Cfg.Grade.Saturation = v end, 0.05)
+gradeMod:slider("Contrast", -0.5, 1, Cfg.Grade.Contrast, function(v) Cfg.Grade.Contrast = v end, 0.05)
+gradeMod:slider("Brightness", -0.3, 0.3, Cfg.Grade.Brightness, function(v) Cfg.Grade.Brightness = v end, 0.02)
+gradeMod:slider("Theme tint", 0, 1, Cfg.Grade.Tint, function(v) Cfg.Grade.Tint = v end, 0.05)
+local mbMod = World:module("Motion Blur", function(on) Cfg.MotionBlur.Enabled = on end)
+mbMod:slider("Strength", 0.1, 2, Cfg.MotionBlur.Strength, function(v) Cfg.MotionBlur.Strength = v end, 0.1)
 World:module("No Fog", function(on) Cfg.NoFog.Enabled = on end)
 World:module("No Shadows", function(on) Cfg.NoShadows.Enabled = on end)
 World:module("Remove Effects", function(on) Cfg.NoEffects.Enabled = on end)
@@ -3803,12 +3643,6 @@ mus:button("Rescan files", function()
     MR.Notify("Music", #m.files .. " files found", "info")
 end)
 
-local coinMod = Misc:module("Coin Collector", function(on) Cfg.Coins.Enabled = on end)
-coinMod:slider("Range", 20, 400, Cfg.Coins.Range, function(v) Cfg.Coins.Range = v end, 10)
-coinMod:slider("Method", 1, 2, Cfg.Coins.Mode, function(v) Cfg.Coins.Mode = math.floor(v + 0.5) end, 1, function(v) local m = {"Remote (silent)", "Teleport + remote"} return m[math.floor(v + 0.5)] end)
-coinMod:slider("Delay", 0, 2, Cfg.Coins.Delay, function(v) Cfg.Coins.Delay = v end, 0.1, function(v) return string.format("%.1fs", v) end)
-coinMod:slider("Tap time", 0.05, 0.6, Cfg.Coins.Tap, function(v) Cfg.Coins.Tap = v end, 0.01, function(v) return string.format("%.2fs", v) end)
-coinMod:button("Scan nearby coins", function() pcall(MR.coinScan) end)
 Misc:module("Anti AFK", function(on) Cfg.AntiAFK.Enabled = on end)
 Misc:module("Stats Display", function(on) Cfg.Stats.Enabled = on end)
 Misc:module("Zoom Unlock", function(on) Cfg.Zoom.Enabled = on end)
