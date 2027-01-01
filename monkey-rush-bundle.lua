@@ -31,7 +31,7 @@ MR.Cfg = {
     Aura = {Enabled = false, Rate = 0.04, MinRate = 0.02, MaxRate = 0.12, AutoRate = true, Headshot = true, Range = 0, WeaponRange = true, LOS = false, Spread = true, UseTemplate = true, Learn = false},
     Visual = {ESP = false, Tracers = false, NameTags = false},
     Speed = {Enabled = false, Value = 50, Range = 3},
-    Fly = {Enabled = false, Speed = 50},
+    Fly = {Enabled = false, Speed = 50, Lean = 30, Glow = true},
     NoClip = {Enabled = false}
 }
 
@@ -803,11 +803,46 @@ end, "noclip")
 
 table.insert(MR.Hooks, restoreCollide)
 
-local fly = {bg = nil, bv = nil, controls = nil, triedControls = false}
+local fly = {bg = nil, bv = nil, controls = nil, triedControls = false, jets = nil, frac = 0, tilt = CFrame.new()}
+
+local CYAN = Color3.fromRGB(170, 235, 255)
+
+local function clearJets()
+    if fly.jets then
+        for _, j in ipairs(fly.jets) do
+            pcall(function() j.ball:Destroy() end)
+            pcall(function() j.weld:Destroy() end)
+            pcall(function() j.light:Destroy() end)
+        end
+        fly.jets = nil
+    end
+end
+
+local function buildJets(char, hum)
+    clearJets()
+    local names
+    if hum.RigType == Enum.HumanoidRigType.R6 then
+        names = {"Left Arm", "Right Arm", "Left Leg", "Right Leg"}
+    else
+        names = {"LeftHand", "RightHand", "LeftFoot", "RightFoot"}
+    end
+    fly.jets = {}
+    for i, n in ipairs(names) do
+        local limb = char:FindFirstChild(n)
+        if limb and limb:IsA("BasePart") then
+            local ball = MR.new("Part", {Shape = Enum.PartType.Ball, Material = Enum.Material.Neon, Color = CYAN, Size = Vector3.new(0.5, 0.5, 0.5), Massless = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Transparency = 0.15}, char)
+            local weld = MR.new("Weld", {Part0 = limb, Part1 = ball, C0 = CFrame.new(0, -limb.Size.Y / 2, 0)}, ball)
+            local light = MR.new("PointLight", {Color = CYAN, Range = 9, Brightness = 2, Shadows = false}, ball)
+            fly.jets[#fly.jets + 1] = {ball = ball, weld = weld, light = light, limb = limb, leg = i > 2}
+        end
+    end
+end
 
 local function stopFly()
     if fly.bg then fly.bg:Destroy() fly.bg = nil end
     if fly.bv then fly.bv:Destroy() fly.bv = nil end
+    clearJets()
+    fly.frac = 0
     local hum = MR.humanoid()
     if hum then hum.PlatformStand = false end
 end
@@ -833,7 +868,7 @@ local function moveVector()
     return 0, 0
 end
 
-MR.bind(S.RunService.RenderStepped, function()
+MR.bind(S.RunService.RenderStepped, function(dt)
     if not Fly.Enabled then
         if fly.bv or fly.bg then stopFly() end
         return
@@ -843,9 +878,11 @@ MR.bind(S.RunService.RenderStepped, function()
     if not root then return end
     if not fly.bv or fly.bv.Parent ~= root then
         stopFly()
-        fly.bg = MR.new("BodyGyro", {P = 9e4, MaxTorque = Vector3.new(9e9, 9e9, 9e9), CFrame = root.CFrame}, root)
+        fly.bg = MR.new("BodyGyro", {P = 2e4, D = 900, MaxTorque = Vector3.new(9e9, 9e9, 9e9), CFrame = root.CFrame}, root)
         fly.bv = MR.new("BodyVelocity", {MaxForce = Vector3.new(9e9, 9e9, 9e9), Velocity = Vector3.zero}, root)
     end
+    if Fly.Glow and not fly.jets then buildJets(char, hum) end
+    if not Fly.Glow and fly.jets then clearJets() end
     hum.PlatformStand = true
     local cam = workspace.CurrentCamera.CFrame
     local right, forward = moveVector()
@@ -854,8 +891,32 @@ MR.bind(S.RunService.RenderStepped, function()
     if S.UserInputService:IsKeyDown(Enum.KeyCode.E) then up = up + 1 end
     if S.UserInputService:IsKeyDown(Enum.KeyCode.Q) then up = up - 1 end
     vel = vel + Vector3.new(0, up, 0)
-    fly.bv.Velocity = vel * Fly.Speed
-    fly.bg.CFrame = cam
+    local mag = math.min(vel.Magnitude, 1)
+    local t = os.clock()
+    local bob = mag < 0.05 and math.sin(t * 2.2) * 1.2 or 0
+    fly.bv.Velocity = vel * Fly.Speed + Vector3.new(0, bob, 0)
+    fly.frac = fly.frac + (mag - fly.frac) * math.min(1, dt * 6)
+    local look = cam.LookVector
+    local flat = Vector3.new(look.X, 0, look.Z)
+    if flat.Magnitude < 1e-3 then flat = Vector3.new(0, 0, -1) end
+    local yaw = CFrame.lookAt(Vector3.zero, flat.Unit)
+    local lean = math.rad(Fly.Lean) * fly.frac
+    local roll = math.rad(Fly.Lean * 0.4) * -right * fly.frac
+    local target = CFrame.new(root.Position) * yaw * CFrame.Angles(-lean, 0, roll)
+    fly.bg.CFrame = target
+    if fly.jets then
+        for _, j in ipairs(fly.jets) do
+            if j.ball.Parent then
+                local flick = 0.85 + 0.15 * math.sin(t * 40 + (j.leg and 1 or 0) * 2)
+                local power = (0.35 + 0.65 * fly.frac) * flick
+                local len = (0.4 + 2.2 * power) * (j.leg and 1.3 or 1)
+                j.ball.Size = Vector3.new(0.45, len, 0.45)
+                j.weld.C0 = CFrame.new(0, -j.limb.Size.Y / 2 - len / 2 + 0.1, 0)
+                j.light.Brightness = 1 + 2.5 * power
+                j.ball.Color = Color3.fromRGB(170, 235, 255):Lerp(Color3.new(1, 1, 1), power * 0.5)
+            end
+        end
+    end
 end, "fly")
 
 table.insert(MR.Hooks, stopFly)
@@ -2096,7 +2157,6 @@ local S, LP = MR.S, MR.LP
 local Cfg = MR.Cfg
 
 Cfg.Relics = {Enabled = false, Count = 6, Spread = 2.6, Size = 1, Trail = 1, Bounce = 0.6, Drift = 0.5, Style = 1}
-Cfg.Sparks = {Enabled = false, Kills = true, Footsteps = false, Burst = 26, Life = 1.4}
 
 local K = 2.5
 
@@ -2315,89 +2375,8 @@ MR.bind(S.RunService.Heartbeat, function(dt)
     end
 end, "relics")
 
-local sparks = {}
-local MAXSP = 240
-local GLYPHS = {"✦", "✧", "✶", "✺"}
-
-local function sparkBurst(pos, n, life)
-    local col = MR.accent()
-    local f = folder()
-    for _ = 1, n do
-        if #sparks >= MAXSP then
-            local old = table.remove(sparks, 1)
-            pcall(function() old.part:Destroy() end)
-        end
-        local anchor = MR.new("Part", {Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Transparency = 1, Size = Vector3.new(0.2, 0.2, 0.2), Position = pos}, f)
-        local bb = MR.new("BillboardGui", {Size = UDim2.fromOffset(34, 34), AlwaysOnTop = false, LightInfluence = 0}, anchor)
-        local lb = MR.new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = GLYPHS[rng:NextInteger(1, #GLYPHS)], TextScaled = true, Font = Enum.Font.GothamBlack, TextColor3 = col:Lerp(Color3.new(1, 1, 1), rng:NextNumber(0, 0.6)), TextStrokeColor3 = col, TextStrokeTransparency = 0.5}, bb)
-        local a = rng:NextNumber(0, math.pi * 2)
-        local up = rng:NextNumber(0.2, 1)
-        local spd = rng:NextNumber(6, 16)
-        sparks[#sparks + 1] = {part = anchor, label = lb, vel = Vector3.new(math.cos(a) * (1 - up * 0.5), up, math.sin(a) * (1 - up * 0.5)) * spd, born = os.clock(), life = life * rng:NextNumber(0.6, 1.1)}
-    end
-end
-
-MR.bind(S.RunService.Heartbeat, function(dt)
-    local now = os.clock()
-    for i = #sparks, 1, -1 do
-        local s = sparks[i]
-        local t = (now - s.born) / s.life
-        if t >= 1 or not s.part.Parent then
-            pcall(function() s.part:Destroy() end)
-            table.remove(sparks, i)
-        else
-            s.vel = s.vel * (1 - 1.8 * dt) - Vector3.new(0, 14 * dt, 0)
-            s.part.Position = s.part.Position + s.vel * dt
-            s.label.TextTransparency = t * t
-            s.label.TextStrokeTransparency = 0.5 + 0.5 * t
-        end
-    end
-end, "sparks")
-
-local watched = setmetatable({}, {__mode = "k"})
-
-local function watchZombie(z)
-    if watched[z] then return end
-    local hum = z:FindFirstChildOfClass("Humanoid")
-    if not hum then return end
-    watched[z] = true
-    local root = z:FindFirstChild("HumanoidRootPart") or z.PrimaryPart
-    local c = hum.Died:Connect(function()
-        if Cfg.Sparks.Enabled and Cfg.Sparks.Kills and root and root.Parent then
-            sparkBurst(root.Position, math.floor(Cfg.Sparks.Burst + 0.5), Cfg.Sparks.Life)
-        end
-    end)
-    MR.J:add(c)
-end
-
-MR.loop(1, function()
-    if not Cfg.Sparks.Enabled then return end
-    local zs = workspace:FindFirstChild("Zombie Storage")
-    if not zs then return end
-    for _, z in ipairs(zs:GetChildren()) do
-        if z:IsA("Model") then pcall(watchZombie, z) end
-    end
-end, "sparkwatch")
-
-local stepAt = 0
-
-MR.loop(0.05, function()
-    local c = Cfg.Sparks
-    if not (c.Enabled and c.Footsteps) then return end
-    local hum, char = MR.humanoid()
-    local root = char and MR.rootOf(char)
-    if not hum or not root then return end
-    if hum.MoveDirection.Magnitude < 0.1 or hum.FloorMaterial == Enum.Material.Air then return end
-    local now = os.clock()
-    if now - stepAt < 0.12 then return end
-    stepAt = now
-    sparkBurst(root.Position - Vector3.new(0, 2.8, 0), 1, c.Life * 0.6)
-end, "sparksteps")
-
 table.insert(MR.Hooks, function()
     killRelics()
-    for _, s in ipairs(sparks) do pcall(function() s.part:Destroy() end) end
-    sparks = {}
 end)
 
 return "e05f"
@@ -2772,6 +2751,53 @@ function KS.session()
 end
 
 return "e05j"
+]=====]
+order[#order + 1] = 'e05k'
+SRC['e05k'] = [=====[local MR = ...
+local S = MR.S
+local Cfg = MR.Cfg
+
+Cfg.Timer = {Enabled = false, Speed = 1}
+
+local changed = false
+
+local function apply(model, speed)
+    local hum = model:FindFirstChildOfClass("Humanoid")
+    if not hum then return end
+    local animator = hum:FindFirstChildOfClass("Animator")
+    if not animator then return end
+    for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+        pcall(function() track:AdjustSpeed(speed) end)
+    end
+end
+
+local function sweep(speed)
+    for _, p in ipairs(S.Players:GetPlayers()) do
+        if p.Character then apply(p.Character, speed) end
+    end
+    local zs = workspace:FindFirstChild("Zombie Storage")
+    if zs then
+        for _, z in ipairs(zs:GetChildren()) do
+            if z:IsA("Model") then apply(z, speed) end
+        end
+    end
+end
+
+MR.loop(0.1, function()
+    if Cfg.Timer.Enabled then
+        changed = true
+        sweep(Cfg.Timer.Speed)
+    elseif changed then
+        changed = false
+        sweep(1)
+    end
+end, "timer")
+
+table.insert(MR.Hooks, function()
+    if changed then sweep(1) end
+end)
+
+return "e05k"
 ]=====]
 order[#order + 1] = 'e06'
 SRC['e06'] = [=====[local MR = ...
@@ -3679,6 +3705,10 @@ speed:slider("Speed", 16, 120, Cfg.Speed.Value, function(v) Cfg.Speed.Value = v 
 speed:slider("Contact range", 1, 20, Cfg.Speed.Range, function(v) Cfg.Speed.Range = v end)
 local fly = Movement:module("Fly", function(on) Cfg.Fly.Enabled = on end)
 fly:slider("Speed", 10, 150, Cfg.Fly.Speed, function(v) Cfg.Fly.Speed = v end)
+fly:slider("Lean", 0, 60, Cfg.Fly.Lean, function(v) Cfg.Fly.Lean = v end, 5)
+fly:toggle("Repulsor glow", Cfg.Fly.Glow, function(v) Cfg.Fly.Glow = v end)
+local timerMod = Misc:module("Timer", function(on) Cfg.Timer.Enabled = on end)
+timerMod:slider("Speed", 0.2, 3, Cfg.Timer.Speed, function(v) Cfg.Timer.Speed = v end, 0.1, function(v) return string.format("%.1fx", v) end)
 local spinMod = Movement:module("Spin", function(on) Cfg.Spin.Enabled = on end)
 spinMod:slider("Speed", 1, 30, Cfg.Spin.Speed, function(v) Cfg.Spin.Speed = v end)
 local sfMod = Movement:module("Slow Fall", function(on) Cfg.SlowFall.Enabled = on end)
@@ -3712,11 +3742,6 @@ relMod:slider("Spread", 1.2, 6, Cfg.Relics.Spread, function(v) Cfg.Relics.Spread
 relMod:slider("Trail length", 0.2, 3, Cfg.Relics.Trail, function(v) Cfg.Relics.Trail = v end, 0.1)
 relMod:slider("Bounce", 0.1, 0.95, Cfg.Relics.Bounce, function(v) Cfg.Relics.Bounce = v end, 0.05)
 relMod:slider("Drift", 0, 2.5, Cfg.Relics.Drift, function(v) Cfg.Relics.Drift = v end, 0.1)
-local spkMod = Cosmetics:module("Sparks", function(on) Cfg.Sparks.Enabled = on end)
-spkMod:toggle("Zombie kill burst", Cfg.Sparks.Kills, function(v) Cfg.Sparks.Kills = v end)
-spkMod:toggle("Footsteps", Cfg.Sparks.Footsteps, function(v) Cfg.Sparks.Footsteps = v end)
-spkMod:slider("Burst size", 4, 80, Cfg.Sparks.Burst, function(v) Cfg.Sparks.Burst = v end, 1)
-spkMod:slider("Lifetime", 0.3, 4, Cfg.Sparks.Life, function(v) Cfg.Sparks.Life = v end, 0.1)
 Cosmetics:module("Glow", function(on) Cfg.Glow.Enabled = on end)
 Cosmetics:module("Headless", function(on) Cfg.Headless.Enabled = on end)
 

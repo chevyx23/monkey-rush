@@ -3,7 +3,6 @@ local S, LP = MR.S, MR.LP
 local Cfg = MR.Cfg
 
 Cfg.Relics = {Enabled = false, Count = 6, Spread = 2.6, Size = 1, Trail = 1, Bounce = 0.6, Drift = 0.5, Style = 1}
-Cfg.Sparks = {Enabled = false, Kills = true, Footsteps = false, Burst = 26, Life = 1.4}
 
 local K = 2.5
 
@@ -222,89 +221,8 @@ MR.bind(S.RunService.Heartbeat, function(dt)
     end
 end, "relics")
 
-local sparks = {}
-local MAXSP = 240
-local GLYPHS = {"✦", "✧", "✶", "✺"}
-
-local function sparkBurst(pos, n, life)
-    local col = MR.accent()
-    local f = folder()
-    for _ = 1, n do
-        if #sparks >= MAXSP then
-            local old = table.remove(sparks, 1)
-            pcall(function() old.part:Destroy() end)
-        end
-        local anchor = MR.new("Part", {Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Transparency = 1, Size = Vector3.new(0.2, 0.2, 0.2), Position = pos}, f)
-        local bb = MR.new("BillboardGui", {Size = UDim2.fromOffset(34, 34), AlwaysOnTop = false, LightInfluence = 0}, anchor)
-        local lb = MR.new("TextLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = GLYPHS[rng:NextInteger(1, #GLYPHS)], TextScaled = true, Font = Enum.Font.GothamBlack, TextColor3 = col:Lerp(Color3.new(1, 1, 1), rng:NextNumber(0, 0.6)), TextStrokeColor3 = col, TextStrokeTransparency = 0.5}, bb)
-        local a = rng:NextNumber(0, math.pi * 2)
-        local up = rng:NextNumber(0.2, 1)
-        local spd = rng:NextNumber(6, 16)
-        sparks[#sparks + 1] = {part = anchor, label = lb, vel = Vector3.new(math.cos(a) * (1 - up * 0.5), up, math.sin(a) * (1 - up * 0.5)) * spd, born = os.clock(), life = life * rng:NextNumber(0.6, 1.1)}
-    end
-end
-
-MR.bind(S.RunService.Heartbeat, function(dt)
-    local now = os.clock()
-    for i = #sparks, 1, -1 do
-        local s = sparks[i]
-        local t = (now - s.born) / s.life
-        if t >= 1 or not s.part.Parent then
-            pcall(function() s.part:Destroy() end)
-            table.remove(sparks, i)
-        else
-            s.vel = s.vel * (1 - 1.8 * dt) - Vector3.new(0, 14 * dt, 0)
-            s.part.Position = s.part.Position + s.vel * dt
-            s.label.TextTransparency = t * t
-            s.label.TextStrokeTransparency = 0.5 + 0.5 * t
-        end
-    end
-end, "sparks")
-
-local watched = setmetatable({}, {__mode = "k"})
-
-local function watchZombie(z)
-    if watched[z] then return end
-    local hum = z:FindFirstChildOfClass("Humanoid")
-    if not hum then return end
-    watched[z] = true
-    local root = z:FindFirstChild("HumanoidRootPart") or z.PrimaryPart
-    local c = hum.Died:Connect(function()
-        if Cfg.Sparks.Enabled and Cfg.Sparks.Kills and root and root.Parent then
-            sparkBurst(root.Position, math.floor(Cfg.Sparks.Burst + 0.5), Cfg.Sparks.Life)
-        end
-    end)
-    MR.J:add(c)
-end
-
-MR.loop(1, function()
-    if not Cfg.Sparks.Enabled then return end
-    local zs = workspace:FindFirstChild("Zombie Storage")
-    if not zs then return end
-    for _, z in ipairs(zs:GetChildren()) do
-        if z:IsA("Model") then pcall(watchZombie, z) end
-    end
-end, "sparkwatch")
-
-local stepAt = 0
-
-MR.loop(0.05, function()
-    local c = Cfg.Sparks
-    if not (c.Enabled and c.Footsteps) then return end
-    local hum, char = MR.humanoid()
-    local root = char and MR.rootOf(char)
-    if not hum or not root then return end
-    if hum.MoveDirection.Magnitude < 0.1 or hum.FloorMaterial == Enum.Material.Air then return end
-    local now = os.clock()
-    if now - stepAt < 0.12 then return end
-    stepAt = now
-    sparkBurst(root.Position - Vector3.new(0, 2.8, 0), 1, c.Life * 0.6)
-end, "sparksteps")
-
 table.insert(MR.Hooks, function()
     killRelics()
-    for _, s in ipairs(sparks) do pcall(function() s.part:Destroy() end) end
-    sparks = {}
 end)
 
 return "e05f"
