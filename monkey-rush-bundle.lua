@@ -2509,7 +2509,6 @@ SRC['e05h'] = [=====[local MR = ...
 local S, LP = MR.S, MR.LP
 local Cfg = MR.Cfg
 
-Cfg.Ghost = {Enabled = false, Lift = 14}
 Cfg.Coins = {Enabled = false, Range = 150, Mode = 2, Tap = 0.1, Names = "goldcoin,coin,cash,money,gold,loot,gem,token,reward"}
 
 local function fx()
@@ -2520,129 +2519,6 @@ local function fx()
     end
     return f
 end
-
-local g = {}
-
-local function stopGhost()
-    local cam = workspace.CurrentCamera
-    if g.root and g.root.Parent then
-        pcall(function()
-            g.root.CFrame = g.orig
-            g.root.AssemblyLinearVelocity = Vector3.zero
-        end)
-    end
-    if g.char and g.char.Parent then
-        for _, d in ipairs(g.char:GetDescendants()) do
-            if d:IsA("BasePart") then pcall(function() d.LocalTransparencyModifier = 0 end) end
-        end
-    end
-    if cam and g.hum and g.hum.Parent then pcall(function() cam.CameraSubject = g.hum end) end
-    if g.clone then pcall(function() g.clone:Destroy() end) end
-    if g.jumpConn then g.jumpConn:Disconnect() end
-    g = {}
-end
-
-local function startGhost(hum, char, root)
-    char.Archivable = true
-    local clone = char:Clone()
-    if not clone then return end
-    for _, d in ipairs(clone:GetDescendants()) do
-        if d:IsA("LuaSourceContainer") or d:IsA("Tool") then
-            pcall(function() d:Destroy() end)
-        elseif d:IsA("BasePart") then
-            d.Anchored = true
-            d.CanCollide = false
-            d.CanQuery = false
-            d.CanTouch = false
-        end
-    end
-    clone.Name = "MonkeyGhost"
-    local chum = clone:FindFirstChildOfClass("Humanoid")
-    if not chum then
-        clone:Destroy()
-        return
-    end
-    chum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-    clone.Parent = fx()
-    local hip = hum.RigType == Enum.HumanoidRigType.R6 and 3 or (hum.HipHeight + root.Size.Y / 2)
-    g = {char = char, hum = hum, root = root, orig = root.CFrame, clone = clone, chum = chum, vy = 0, hip = hip, jump = false}
-    g.jumpConn = S.UserInputService.JumpRequest:Connect(function() g.jump = true end)
-    local cam = workspace.CurrentCamera
-    if cam then cam.CameraSubject = chum end
-end
-
-MR.bind(S.RunService.Heartbeat, function(dt)
-    local hum, char = MR.humanoid()
-    local root = char and MR.rootOf(char)
-    if not Cfg.Ghost.Enabled or not root then
-        if g.char then stopGhost() end
-        return
-    end
-    if g.char ~= char then
-        if g.char then stopGhost() end
-        startGhost(hum, char, root)
-    end
-    if not g.char then return end
-    local md = hum.MoveDirection
-    local p = g.orig.Position
-    local face = g.orig.LookVector
-    if md.Magnitude > 0.05 then
-        p = p + Vector3.new(md.X, 0, md.Z) * hum.WalkSpeed * dt
-        face = Vector3.new(md.X, 0, md.Z)
-    end
-    local rp = RaycastParams.new()
-    rp.FilterType = Enum.RaycastFilterType.Exclude
-    local ex = {g.clone, char, fx()}
-    local zs = workspace:FindFirstChild("Zombie Storage")
-    if zs then ex[#ex + 1] = zs end
-    for _, pl in ipairs(S.Players:GetPlayers()) do
-        if pl.Character then ex[#ex + 1] = pl.Character end
-    end
-    rp.FilterDescendantsInstances = ex
-    local hit = workspace:Raycast(p + Vector3.new(0, 4, 0), Vector3.new(0, -600, 0), rp)
-    local groundY = hit and hit.Position.Y + g.hip or nil
-    local grounded = groundY ~= nil and p.Y <= groundY + 0.2 and g.vy <= 0
-    if hum.Jump then
-        hum.Jump = false
-        g.jump = true
-    end
-    if g.jump then
-        g.jump = false
-        if grounded then
-            g.vy = hum.UseJumpPower and hum.JumpPower or math.sqrt(2 * workspace.Gravity * hum.JumpHeight)
-        end
-    end
-    if grounded then
-        g.vy = 0
-    else
-        g.vy = g.vy - workspace.Gravity * dt
-    end
-    local ny = p.Y + g.vy * dt
-    if groundY and ny <= groundY then
-        ny = groundY
-        g.vy = 0
-    end
-    p = Vector3.new(p.X, ny, p.Z)
-    if face.Magnitude < 1e-3 then face = Vector3.new(0, 0, -1) end
-    g.orig = CFrame.lookAt(p, p + Vector3.new(face.X, 0, face.Z))
-    g.clone:PivotTo(g.orig)
-    root.CFrame = g.orig + Vector3.new(0, Cfg.Ghost.Lift, 0)
-    root.AssemblyLinearVelocity = Vector3.zero
-    root.AssemblyAngularVelocity = Vector3.zero
-end, "ghost")
-
-MR.bind(S.RunService.RenderStepped, function()
-    if not g.char or not g.chum then return end
-    local cam = workspace.CurrentCamera
-    if cam and cam.CameraSubject ~= g.chum then cam.CameraSubject = g.chum end
-end, "ghostcam")
-
-MR.loop(0.25, function()
-    if not g.char then return end
-    for _, d in ipairs(g.char:GetDescendants()) do
-        if d:IsA("BasePart") then d.LocalTransparencyModifier = 1 end
-    end
-end, "ghosthide")
 
 local pending = {}
 local tried = setmetatable({}, {__mode = "k"})
@@ -2688,7 +2564,7 @@ MR.loop(0.2, function()
     local hum, char = MR.humanoid()
     local root = char and MR.rootOf(char)
     if not root then return end
-    local here = Cfg.Ghost.Enabled and g.orig and g.orig.Position or root.Position
+    local here = root.Position
     local now = os.clock()
     local gold = workspace:FindFirstChild("GoldDrops")
     if gold then
@@ -2736,11 +2612,10 @@ MR.loop(0.2, function()
             if not placed then spots[#spots + 1] = inst.Position end
             if #spots >= 4 then break end
         end
-        local ghost = Cfg.Ghost.Enabled and g.orig
-        local home = ghost and (g.orig + Vector3.new(0, Cfg.Ghost.Lift, 0)) or root.CFrame
+        local home = root.CFrame
         local cam = workspace.CurrentCamera
         local pin
-        if not ghost and cam then
+        if cam then
             pin = Instance.new("Part")
             pin.Anchored = true
             pin.CanCollide = false
@@ -2793,6 +2668,24 @@ function MR.coinScan()
         end
     end
     lines[#lines + 1] = "candidates=" .. n
+    local gold = workspace:FindFirstChild("GoldDrops")
+    local sample = gold and gold:FindFirstChildWhichIsA("BasePart", true)
+    if sample then
+        lines[#lines + 1] = "sample coin " .. sample:GetFullName()
+        for k, v in pairs(sample:GetAttributes()) do lines[#lines + 1] = "attr " .. tostring(k) .. "=" .. tostring(v) end
+        for _, d in ipairs(sample:GetDescendants()) do lines[#lines + 1] = "child " .. d.ClassName .. " " .. d.Name end
+        lines[#lines + 1] = "anchored=" .. tostring(sample.Anchored) .. " cancollide=" .. tostring(sample.CanCollide) .. " owner=" .. tostring(pcall(function() return sample:GetNetworkOwner() end))
+        for k, v in pairs(sample.Parent:GetAttributes()) do lines[#lines + 1] = "parentattr " .. tostring(k) .. "=" .. tostring(v) end
+    end
+    local RS = S.ReplicatedStorage
+    for _, d in ipairs(RS:GetDescendants()) do
+        if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") or d:IsA("BindableEvent") then
+            local low = string.lower(d.Name)
+            if string.find(low, "gold", 1, true) or string.find(low, "coin", 1, true) or string.find(low, "collect", 1, true) or string.find(low, "pick", 1, true) or string.find(low, "drop", 1, true) or string.find(low, "loot", 1, true) then
+                lines[#lines + 1] = "remote " .. d.ClassName .. " " .. d:GetFullName()
+            end
+        end
+    end
     local text = table.concat(lines, "\n")
     pcall(function()
         if writefile then
@@ -2803,8 +2696,6 @@ function MR.coinScan()
     if MR.Notify then MR.Notify("Coins", n .. " candidates, saved to MonkeyRush/coin-scan.txt", false, 4) end
     return text
 end
-
-table.insert(MR.Hooks, stopGhost)
 
 return "e05h"
 ]=====]
@@ -3716,8 +3607,6 @@ spinMod:slider("Speed", 1, 30, Cfg.Spin.Speed, function(v) Cfg.Spin.Speed = v en
 local sfMod = Movement:module("Slow Fall", function(on) Cfg.SlowFall.Enabled = on end)
 sfMod:slider("Fall speed", 5, 60, Cfg.SlowFall.Speed, function(v) Cfg.SlowFall.Speed = v end, 5)
 Movement:module("No Clip", function(on) Cfg.NoClip.Enabled = on end)
-local ghostMod = Movement:module("Ghost Test", function(on) Cfg.Ghost.Enabled = on end)
-ghostMod:slider("Lift", 4, 400, Cfg.Ghost.Lift, function(v) Cfg.Ghost.Lift = v end, 10)
 Movement:module("Air Stuck", function(on) Cfg.AirStuck.Enabled = on end)
 local ajMod = Movement:module("Auto Jump", function(on) Cfg.AutoJump.Enabled = on end)
 ajMod:toggle("Always jump", Cfg.AutoJump.Always, function(v) Cfg.AutoJump.Always = v end)

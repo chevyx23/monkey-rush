@@ -60,8 +60,6 @@ spinMod:slider("Speed", 1, 30, Cfg.Spin.Speed, function(v) Cfg.Spin.Speed = v en
 local sfMod = Movement:module("Slow Fall", function(on) Cfg.SlowFall.Enabled = on end)
 sfMod:slider("Fall speed", 5, 60, Cfg.SlowFall.Speed, function(v) Cfg.SlowFall.Speed = v end, 5)
 Movement:module("No Clip", function(on) Cfg.NoClip.Enabled = on end)
-local ghostMod = Movement:module("Ghost Test", function(on) Cfg.Ghost.Enabled = on end)
-ghostMod:slider("Lift", 4, 400, Cfg.Ghost.Lift, function(v) Cfg.Ghost.Lift = v end, 10)
 Movement:module("Air Stuck", function(on) Cfg.AirStuck.Enabled = on end)
 local ajMod = Movement:module("Auto Jump", function(on) Cfg.AutoJump.Enabled = on end)
 ajMod:toggle("Always jump", Cfg.AutoJump.Always, function(v) Cfg.AutoJump.Always = v end)
