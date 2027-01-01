@@ -2509,8 +2509,8 @@ SRC['e05h'] = [=====[local MR = ...
 local S, LP = MR.S, MR.LP
 local Cfg = MR.Cfg
 
-Cfg.Ghost = {Enabled = false, Lift = 150}
-Cfg.Coins = {Enabled = false, Range = 150, Names = "coin,cash,money,gold,drop,loot,gem,token,reward"}
+Cfg.Ghost = {Enabled = false, Lift = 14}
+Cfg.Coins = {Enabled = false, Range = 150, Mode = 1, Names = "goldcoin,coin,cash,money,gold,loot,gem,token,reward"}
 
 local function fx()
     local f = workspace:FindFirstChild("MonkeyFx")
@@ -2538,6 +2538,7 @@ local function stopGhost()
     end
     if cam and g.hum and g.hum.Parent then pcall(function() cam.CameraSubject = g.hum end) end
     if g.clone then pcall(function() g.clone:Destroy() end) end
+    if g.jumpConn then g.jumpConn:Disconnect() end
     g = {}
 end
 
@@ -2563,7 +2564,9 @@ local function startGhost(hum, char, root)
     end
     chum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
     clone.Parent = fx()
-    g = {char = char, hum = hum, root = root, orig = root.CFrame, clone = clone, chum = chum}
+    local hip = hum.RigType == Enum.HumanoidRigType.R6 and 3 or (hum.HipHeight + root.Size.Y / 2)
+    g = {char = char, hum = hum, root = root, orig = root.CFrame, clone = clone, chum = chum, vy = 0, hip = hip, jump = false}
+    g.jumpConn = S.UserInputService.JumpRequest:Connect(function() g.jump = true end)
     local cam = workspace.CurrentCamera
     if cam then cam.CameraSubject = chum end
 end
@@ -2582,10 +2585,46 @@ MR.bind(S.RunService.Heartbeat, function(dt)
     if not g.char then return end
     local md = hum.MoveDirection
     local p = g.orig.Position
+    local face = g.orig.LookVector
     if md.Magnitude > 0.05 then
         p = p + Vector3.new(md.X, 0, md.Z) * hum.WalkSpeed * dt
-        g.orig = CFrame.lookAt(p, p + Vector3.new(md.X, 0, md.Z))
+        face = Vector3.new(md.X, 0, md.Z)
     end
+    local rp = RaycastParams.new()
+    rp.FilterType = Enum.RaycastFilterType.Exclude
+    local ex = {g.clone, char, fx()}
+    local zs = workspace:FindFirstChild("Zombie Storage")
+    if zs then ex[#ex + 1] = zs end
+    for _, pl in ipairs(S.Players:GetPlayers()) do
+        if pl.Character then ex[#ex + 1] = pl.Character end
+    end
+    rp.FilterDescendantsInstances = ex
+    local hit = workspace:Raycast(p + Vector3.new(0, 4, 0), Vector3.new(0, -600, 0), rp)
+    local groundY = hit and hit.Position.Y + g.hip or nil
+    local grounded = groundY ~= nil and p.Y <= groundY + 0.2 and g.vy <= 0
+    if hum.Jump then
+        hum.Jump = false
+        g.jump = true
+    end
+    if g.jump then
+        g.jump = false
+        if grounded then
+            g.vy = hum.UseJumpPower and hum.JumpPower or math.sqrt(2 * workspace.Gravity * hum.JumpHeight)
+        end
+    end
+    if grounded then
+        g.vy = 0
+    else
+        g.vy = g.vy - workspace.Gravity * dt
+    end
+    local ny = p.Y + g.vy * dt
+    if groundY and ny <= groundY then
+        ny = groundY
+        g.vy = 0
+    end
+    p = Vector3.new(p.X, ny, p.Z)
+    if face.Magnitude < 1e-3 then face = Vector3.new(0, 0, -1) end
+    g.orig = CFrame.lookAt(p, p + Vector3.new(face.X, 0, face.Z))
     g.clone:PivotTo(g.orig)
     root.CFrame = g.orig + Vector3.new(0, Cfg.Ghost.Lift, 0)
     root.AssemblyLinearVelocity = Vector3.zero
@@ -2646,24 +2685,39 @@ MR.loop(0.2, function()
         if next(pending) then pending = {} end
         return
     end
-    if not firetouchinterest then return end
     local hum, char = MR.humanoid()
     local root = char and MR.rootOf(char)
     if not root then return end
     local here = Cfg.Ghost.Enabled and g.orig and g.orig.Position or root.Position
     local now = os.clock()
+    local gold = workspace:FindFirstChild("GoldDrops")
+    if gold then
+        for _, d in ipairs(gold:GetDescendants()) do
+            if d:IsA("BasePart") and not pending[d] then pending[d] = now end
+        end
+    end
     for inst, at in pairs(pending) do
-        if not inst.Parent then
-            pending[inst] = nil
-        elseif now - at > 60 then
+        if not inst.Parent or now - at > 60 then
             pending[inst] = nil
         elseif (inst.Position - here).Magnitude <= c.Range then
-            local ok = inst:FindFirstChildWhichIsA("TouchTransmitter") ~= nil or nameHit(inst) or (inst.Parent and nameHit(inst.Parent))
-            if ok then
+            local isCoin = inst:IsDescendantOf(gold or workspace) and gold ~= nil or nameHit(inst) or (inst.Parent and nameHit(inst.Parent))
+            if isCoin then
                 tried[inst] = (tried[inst] or 0) + 1
-                pcall(firetouchinterest, root, inst, 0)
-                pcall(firetouchinterest, root, inst, 1)
-                if tried[inst] >= 3 then pending[inst] = nil end
+                if c.Mode == 1 then
+                    pcall(function()
+                        inst.CanCollide = false
+                        inst.CFrame = CFrame.new(root.Position)
+                    end)
+                elseif c.Mode == 2 then
+                    local back = root.CFrame
+                    pcall(function() root.CFrame = CFrame.new(inst.Position + Vector3.new(0, 2, 0)) end)
+                    task.wait(0.12)
+                    pcall(function() root.CFrame = Cfg.Ghost.Enabled and g.orig and (g.orig + Vector3.new(0, Cfg.Ghost.Lift, 0)) or back end)
+                else
+                    pcall(firetouchinterest, root, inst, 0)
+                    pcall(firetouchinterest, root, inst, 1)
+                end
+                if tried[inst] >= 6 then pending[inst] = nil end
             end
         end
     end
@@ -3610,7 +3664,7 @@ local sfMod = Movement:module("Slow Fall", function(on) Cfg.SlowFall.Enabled = o
 sfMod:slider("Fall speed", 5, 60, Cfg.SlowFall.Speed, function(v) Cfg.SlowFall.Speed = v end, 5)
 Movement:module("No Clip", function(on) Cfg.NoClip.Enabled = on end)
 local ghostMod = Movement:module("Ghost Test", function(on) Cfg.Ghost.Enabled = on end)
-ghostMod:slider("Lift", 50, 400, Cfg.Ghost.Lift, function(v) Cfg.Ghost.Lift = v end, 10)
+ghostMod:slider("Lift", 4, 400, Cfg.Ghost.Lift, function(v) Cfg.Ghost.Lift = v end, 10)
 Movement:module("Air Stuck", function(on) Cfg.AirStuck.Enabled = on end)
 local ajMod = Movement:module("Auto Jump", function(on) Cfg.AutoJump.Enabled = on end)
 ajMod:toggle("Always jump", Cfg.AutoJump.Always, function(v) Cfg.AutoJump.Always = v end)
@@ -3697,6 +3751,7 @@ end)
 
 local coinMod = Misc:module("Coin Collector", function(on) Cfg.Coins.Enabled = on end)
 coinMod:slider("Range", 20, 400, Cfg.Coins.Range, function(v) Cfg.Coins.Range = v end, 10)
+coinMod:slider("Method", 1, 3, Cfg.Coins.Mode, function(v) Cfg.Coins.Mode = math.floor(v + 0.5) end, 1, function(v) local m = {"Pull to me", "Teleport tap", "Touch"} return m[math.floor(v + 0.5)] end)
 coinMod:button("Scan nearby coins", function() pcall(MR.coinScan) end)
 Misc:module("Anti AFK", function(on) Cfg.AntiAFK.Enabled = on end)
 Misc:module("Stats Display", function(on) Cfg.Stats.Enabled = on end)
