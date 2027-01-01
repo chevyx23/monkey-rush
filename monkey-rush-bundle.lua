@@ -1250,17 +1250,19 @@ local function paintDome(d, base, grad, level)
     end
 end
 
-local function claim()
-    if saved then return end
-    saved = {
-        ClockTime = L.ClockTime,
-        Ambient = L.Ambient,
-        OutdoorAmbient = L.OutdoorAmbient,
-        ColorShift_Top = L.ColorShift_Top,
-        ColorShift_Bottom = L.ColorShift_Bottom
-    }
+local function claim(full)
+    if not saved then
+        saved = {
+            ClockTime = L.ClockTime,
+            Ambient = L.Ambient,
+            OutdoorAmbient = L.OutdoorAmbient,
+            ColorShift_Top = L.ColorShift_Top,
+            ColorShift_Bottom = L.ColorShift_Bottom
+        }
+        dome = buildDome()
+    end
+    if not full or cc then return end
     cc = MR.new("ColorCorrectionEffect", {Name = "MonkeyTint"}, L)
-    dome = buildDome()
     atm = L:FindFirstChildOfClass("Atmosphere")
     if atm then
         atmCreated = false
@@ -1272,17 +1274,20 @@ local function claim()
 end
 
 function Sky.set(owner, p)
-    claim()
+    claim(not p.domeOnly)
     Sky.users[owner] = true
-    cc.TintColor = Color3.new(1, 1, 1):Lerp(p.tint, p.amount)
-    atm.Color = p.atm
-    atm.Decay = p.atm
+    if not p.domeOnly then
+        cc.TintColor = Color3.new(1, 1, 1):Lerp(p.tint, p.amount)
+        atm.Color = p.atm
+        atm.Decay = p.atm
+    end
     domeColor = p.atm
     local now = os.clock()
     if now - lastPaint > 0.08 then
         lastPaint = now
         paintDome(dome, p.atm, p.grad or 0, p.level or 0)
     end
+    if p.domeOnly then return end
     L.ColorShift_Top = p.atm:Lerp(Color3.new(0, 0, 0), 0.5)
     L.ColorShift_Bottom = p.atm:Lerp(Color3.new(0, 0, 0), 0.5)
     if p.ambient then
@@ -1317,6 +1322,7 @@ function Sky.release(owner)
         for k, v in pairs(saved.atm) do atm[k] = v end
     end
     cc, atm, dome, saved = nil, nil, nil, nil
+    atmCreated = false
 end
 
 local SKIES = {
@@ -1772,7 +1778,7 @@ MR.bind(S.RunService.RenderStepped, function()
         music.clearWorld()
     end
     if mc.Sky then
-        Sky.set("music", {tint = col, amount = 0.3 + 0.4 * music.level, atm = col, grad = mc.Gradient / 100, level = music.level})
+        Sky.set("music", {atm = col, domeOnly = true, grad = mc.Gradient / 100, level = music.level})
         local ok, err = pcall(updateOrb, cam, col, music.level)
         if not ok then MR.log("orb", err) end
         local ok2, err2 = pcall(updateShapes, cam, Color3.fromHSV(hue, 0.55, 1), music.level)
@@ -1879,7 +1885,7 @@ MR.loop(0.5, function()
 end, "autoequip")
 
 RS:BindToRenderStep("MonkeyCamLock", Enum.RenderPriority.Camera.Value + 1, function()
-    if not MR.Alive or not Cfg.CamLock.Enabled then return end
+    if not MR.Alive or not Cfg.CamLock.Enabled or MR.FreecamActive then return end
     local hum, char = MR.humanoid()
     local root = hum and MR.rootOf(char)
     local cam = workspace.CurrentCamera
@@ -2510,8 +2516,7 @@ local S, LP = MR.S, MR.LP
 local Cfg = MR.Cfg
 
 Cfg.HitFx = {Enabled = false, Amount = 3, Size = 0.4}
-Cfg.Grade = {Enabled = false, Saturation = 0.25, Contrast = 0.1, Brightness = 0, Tint = 0.15}
-Cfg.MotionBlur = {Enabled = false, Strength = 0.5}
+Cfg.Freecam = {Enabled = false, Speed = 40, Sens = 0.4}
 
 local function fx()
     local f = workspace:FindFirstChild("MonkeyFx")
@@ -2588,53 +2593,115 @@ MR.bind(S.RunService.Heartbeat, function(dt)
     end
 end, "hitsparks")
 
-local grade
-local blur
-local lastLook
-local smooth = 0
+local fc = {}
+local yaw, pitch = 0, 0
+local upHeld, downHeld = false, false
+local fcGui
 
-MR.bind(S.RunService.RenderStepped, function(dt)
-    local g = Cfg.Grade
-    if g.Enabled then
-        if not grade or not grade.Parent then
-            grade = MR.new("ColorCorrectionEffect", {Name = "MonkeyGrade"}, S.Lighting)
-        end
-        grade.Saturation = g.Saturation
-        grade.Contrast = g.Contrast
-        grade.Brightness = g.Brightness
-        grade.TintColor = Color3.new(1, 1, 1):Lerp(MR.accent(), g.Tint)
-    elseif grade then
-        grade:Destroy()
-        grade = nil
-    end
-    local m = Cfg.MotionBlur
+local function stopFreecam()
+    pcall(function() S.RunService:UnbindFromRenderStep("MonkeyFreecam") end)
     local cam = workspace.CurrentCamera
-    if m.Enabled and cam then
-        if not blur or not blur.Parent then
-            blur = MR.new("BlurEffect", {Name = "MonkeyMotion", Size = 0}, S.Lighting)
-        end
-        local look = cam.CFrame.LookVector
-        if lastLook and dt > 0 then
-            local dot = math.clamp(look:Dot(lastLook), -1, 1)
-            local deg = math.deg(math.acos(dot)) / dt
-            local target = math.clamp((deg - 40) * 0.04 * m.Strength * 2, 0, 22)
-            smooth = smooth + (target - smooth) * math.min(1, dt * 12)
-            blur.Size = smooth
-        end
-        lastLook = look
-    else
-        lastLook = nil
-        smooth = 0
-        if blur then
-            blur:Destroy()
-            blur = nil
-        end
+    local hum = fc.hum
+    if hum and hum.Parent then
+        pcall(function()
+            hum.WalkSpeed = fc.walk or 16
+            if fc.useJP then hum.JumpPower = fc.jump or 50 else hum.JumpHeight = fc.jumpH or 7.2 end
+        end)
     end
-end, "gradeblur")
+    if cam then
+        cam.CameraType = Enum.CameraType.Custom
+        if hum and hum.Parent then cam.CameraSubject = hum end
+    end
+    if fcGui then
+        fcGui:Destroy()
+        fcGui = nil
+    end
+    MR.FreecamActive = false
+    fc = {}
+    upHeld, downHeld = false, false
+end
+
+local function makeButton(parent, text, pos, onDown)
+    local b = MR.new("TextButton", {Size = UDim2.fromOffset(64, 64), Position = pos, BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.35, Text = text, TextColor3 = Color3.new(1, 1, 1), TextSize = 28, Font = Enum.Font.GothamBold, AutoButtonColor = false}, parent)
+    MR.new("UICorner", {CornerRadius = UDim.new(1, 0)}, b)
+    MR.new("UIStroke", {Color = MR.accent(), Thickness = 2}, b)
+    b.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then onDown(true) end
+    end)
+    b.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then onDown(false) end
+    end)
+    return b
+end
+
+local function startFreecam(hum)
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    fc = {hum = hum, walk = hum.WalkSpeed, jump = hum.JumpPower, jumpH = hum.JumpHeight, useJP = hum.UseJumpPower, pos = cam.CFrame.Position}
+    local x, y = cam.CFrame:ToEulerAnglesYXZ()
+    pitch, yaw = x, y
+    hum.WalkSpeed = 0
+    if hum.UseJumpPower then hum.JumpPower = 0 else hum.JumpHeight = 0 end
+    cam.CameraType = Enum.CameraType.Scriptable
+    MR.FreecamActive = true
+    fcGui = MR.new("ScreenGui", {Name = "MonkeyFreecamUI", ResetOnSpawn = false, DisplayOrder = 60, IgnoreGuiInset = true}, MR.guiParent())
+    makeButton(fcGui, "▲", UDim2.new(1, -170, 1, -250), function(v) upHeld = v end)
+    makeButton(fcGui, "▼", UDim2.new(1, -170, 1, -170), function(v) downHeld = v end)
+    S.RunService:BindToRenderStep("MonkeyFreecam", Enum.RenderPriority.Camera.Value + 2, function(dt)
+        local c = workspace.CurrentCamera
+        if not c or not fc.hum then return end
+        c.CameraType = Enum.CameraType.Scriptable
+        local rot = CFrame.fromEulerAnglesYXZ(pitch, yaw, 0)
+        local look, right = rot.LookVector, rot.RightVector
+        local md = fc.hum.MoveDirection
+        local flat = Vector3.new(look.X, 0, look.Z)
+        local fwd, rt = 0, 0
+        if flat.Magnitude > 1e-3 then
+            flat = flat.Unit
+            fwd = md:Dot(flat)
+            rt = md:Dot(Vector3.new(right.X, 0, right.Z).Unit)
+        end
+        local ud = 0
+        local UIS = S.UserInputService
+        if upHeld or UIS:IsKeyDown(Enum.KeyCode.E) then ud = ud + 1 end
+        if downHeld or UIS:IsKeyDown(Enum.KeyCode.Q) then ud = ud - 1 end
+        local move = look * fwd + right * rt + Vector3.new(0, ud, 0)
+        local speed = Cfg.Freecam.Speed * (UIS:IsKeyDown(Enum.KeyCode.LeftShift) and 2.5 or 1)
+        fc.pos = fc.pos + move * speed * dt
+        c.CFrame = CFrame.new(fc.pos) * rot
+    end)
+end
+
+MR.bind(S.UserInputService.InputChanged, function(input, gp)
+    if not fc.hum then return end
+    local t = input.UserInputType
+    local dx, dy
+    if t == Enum.UserInputType.Touch and not gp then
+        dx, dy = input.Delta.X, input.Delta.Y
+    elseif t == Enum.UserInputType.MouseMovement and S.UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+        dx, dy = input.Delta.X, input.Delta.Y
+    end
+    if dx then
+        local k = Cfg.Freecam.Sens * 0.008
+        yaw = yaw - dx * k
+        pitch = math.clamp(pitch - dy * k, -1.5, 1.5)
+    end
+end, "freecamlook")
+
+MR.bind(S.RunService.Heartbeat, function()
+    local hum = MR.humanoid()
+    if not Cfg.Freecam.Enabled then
+        if fc.hum then stopFreecam() end
+        return
+    end
+    if hum and fc.hum ~= hum then
+        if fc.hum then stopFreecam() end
+        startFreecam(hum)
+    end
+end, "freecam")
 
 table.insert(MR.Hooks, function()
-    if grade then pcall(function() grade:Destroy() end) end
-    if blur then pcall(function() blur:Destroy() end) end
+    stopFreecam()
     for _, s in ipairs(sparks) do pcall(function() s.part:Destroy() end) end
     sparks = {}
 end)
@@ -3534,6 +3601,9 @@ Combat:module("Face Target", function(on) Cfg.FaceTarget.Enabled = on end)
 local hitMod = Visuals:module("Hit Particles", function(on) Cfg.HitFx.Enabled = on end)
 hitMod:slider("Amount", 1, 8, Cfg.HitFx.Amount, function(v) Cfg.HitFx.Amount = math.floor(v + 0.5) end, 1)
 hitMod:slider("Size", 0.2, 1.2, Cfg.HitFx.Size, function(v) Cfg.HitFx.Size = v end, 0.1)
+local fcMod = Visuals:module("Freecam", function(on) Cfg.Freecam.Enabled = on end)
+fcMod:slider("Speed", 10, 200, Cfg.Freecam.Speed, function(v) Cfg.Freecam.Speed = v end, 5)
+fcMod:slider("Look sensitivity", 0.1, 1.5, Cfg.Freecam.Sens, function(v) Cfg.Freecam.Sens = v end, 0.1)
 Visuals:module("ESP", function(on) Cfg.Visual.ESP = on end)
 Visuals:module("Tracers", function(on) Cfg.Visual.Tracers = on end)
 Visuals:module("NameTags", function(on) Cfg.Visual.NameTags = on end)
@@ -3588,13 +3658,6 @@ spkMod:slider("Lifetime", 0.3, 4, Cfg.Sparks.Life, function(v) Cfg.Sparks.Life =
 Cosmetics:module("Glow", function(on) Cfg.Glow.Enabled = on end)
 Cosmetics:module("Headless", function(on) Cfg.Headless.Enabled = on end)
 
-local gradeMod = World:module("Color Grading", function(on) Cfg.Grade.Enabled = on end)
-gradeMod:slider("Saturation", -1, 2, Cfg.Grade.Saturation, function(v) Cfg.Grade.Saturation = v end, 0.05)
-gradeMod:slider("Contrast", -0.5, 1, Cfg.Grade.Contrast, function(v) Cfg.Grade.Contrast = v end, 0.05)
-gradeMod:slider("Brightness", -0.3, 0.3, Cfg.Grade.Brightness, function(v) Cfg.Grade.Brightness = v end, 0.02)
-gradeMod:slider("Theme tint", 0, 1, Cfg.Grade.Tint, function(v) Cfg.Grade.Tint = v end, 0.05)
-local mbMod = World:module("Motion Blur", function(on) Cfg.MotionBlur.Enabled = on end)
-mbMod:slider("Strength", 0.1, 2, Cfg.MotionBlur.Strength, function(v) Cfg.MotionBlur.Strength = v end, 0.1)
 World:module("No Fog", function(on) Cfg.NoFog.Enabled = on end)
 World:module("No Shadows", function(on) Cfg.NoShadows.Enabled = on end)
 World:module("Remove Effects", function(on) Cfg.NoEffects.Enabled = on end)
@@ -3618,7 +3681,7 @@ mus = MusicWin:module("Music Player", function(on)
 end)
 mus:slider("Volume", 0, 100, Cfg.Music.Volume, function(v) Cfg.Music.Volume = v end, 5)
 mus:toggle("Loop", Cfg.Music.Loop, function(v) Cfg.Music.Loop = v end)
-mus:toggle("Sky reacts to music", Cfg.Music.Sky, function(v) Cfg.Music.Sky = v end)
+mus:toggle("Sky shader", Cfg.Music.Sky, function(v) Cfg.Music.Sky = v end)
 mus:slider("Sky gradient", 0, 100, Cfg.Music.Gradient, function(v) Cfg.Music.Gradient = v end, 5)
 mus:toggle("Stars and bokeh", Cfg.Music.Stars, function(v) Cfg.Music.Stars = v end)
 mus:toggle("Lyric emoji", Cfg.Music.Emoji, function(v) Cfg.Music.Emoji = v end)

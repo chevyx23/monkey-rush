@@ -62,7 +62,7 @@ MR.loop(0.5, function()
 end, "autoequip")
 
 RS:BindToRenderStep("MonkeyCamLock", Enum.RenderPriority.Camera.Value + 1, function()
-    if not MR.Alive or not Cfg.CamLock.Enabled then return end
+    if not MR.Alive or not Cfg.CamLock.Enabled or MR.FreecamActive then return end
     local hum, char = MR.humanoid()
     local root = hum and MR.rootOf(char)
     local cam = workspace.CurrentCamera

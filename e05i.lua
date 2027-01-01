@@ -3,8 +3,7 @@ local S, LP = MR.S, MR.LP
 local Cfg = MR.Cfg
 
 Cfg.HitFx = {Enabled = false, Amount = 3, Size = 0.4}
-Cfg.Grade = {Enabled = false, Saturation = 0.25, Contrast = 0.1, Brightness = 0, Tint = 0.15}
-Cfg.MotionBlur = {Enabled = false, Strength = 0.5}
+Cfg.Freecam = {Enabled = false, Speed = 40, Sens = 0.4}
 
 local function fx()
     local f = workspace:FindFirstChild("MonkeyFx")
@@ -81,53 +80,115 @@ MR.bind(S.RunService.Heartbeat, function(dt)
     end
 end, "hitsparks")
 
-local grade
-local blur
-local lastLook
-local smooth = 0
+local fc = {}
+local yaw, pitch = 0, 0
+local upHeld, downHeld = false, false
+local fcGui
 
-MR.bind(S.RunService.RenderStepped, function(dt)
-    local g = Cfg.Grade
-    if g.Enabled then
-        if not grade or not grade.Parent then
-            grade = MR.new("ColorCorrectionEffect", {Name = "MonkeyGrade"}, S.Lighting)
-        end
-        grade.Saturation = g.Saturation
-        grade.Contrast = g.Contrast
-        grade.Brightness = g.Brightness
-        grade.TintColor = Color3.new(1, 1, 1):Lerp(MR.accent(), g.Tint)
-    elseif grade then
-        grade:Destroy()
-        grade = nil
-    end
-    local m = Cfg.MotionBlur
+local function stopFreecam()
+    pcall(function() S.RunService:UnbindFromRenderStep("MonkeyFreecam") end)
     local cam = workspace.CurrentCamera
-    if m.Enabled and cam then
-        if not blur or not blur.Parent then
-            blur = MR.new("BlurEffect", {Name = "MonkeyMotion", Size = 0}, S.Lighting)
-        end
-        local look = cam.CFrame.LookVector
-        if lastLook and dt > 0 then
-            local dot = math.clamp(look:Dot(lastLook), -1, 1)
-            local deg = math.deg(math.acos(dot)) / dt
-            local target = math.clamp((deg - 40) * 0.04 * m.Strength * 2, 0, 22)
-            smooth = smooth + (target - smooth) * math.min(1, dt * 12)
-            blur.Size = smooth
-        end
-        lastLook = look
-    else
-        lastLook = nil
-        smooth = 0
-        if blur then
-            blur:Destroy()
-            blur = nil
-        end
+    local hum = fc.hum
+    if hum and hum.Parent then
+        pcall(function()
+            hum.WalkSpeed = fc.walk or 16
+            if fc.useJP then hum.JumpPower = fc.jump or 50 else hum.JumpHeight = fc.jumpH or 7.2 end
+        end)
     end
-end, "gradeblur")
+    if cam then
+        cam.CameraType = Enum.CameraType.Custom
+        if hum and hum.Parent then cam.CameraSubject = hum end
+    end
+    if fcGui then
+        fcGui:Destroy()
+        fcGui = nil
+    end
+    MR.FreecamActive = false
+    fc = {}
+    upHeld, downHeld = false, false
+end
+
+local function makeButton(parent, text, pos, onDown)
+    local b = MR.new("TextButton", {Size = UDim2.fromOffset(64, 64), Position = pos, BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.35, Text = text, TextColor3 = Color3.new(1, 1, 1), TextSize = 28, Font = Enum.Font.GothamBold, AutoButtonColor = false}, parent)
+    MR.new("UICorner", {CornerRadius = UDim.new(1, 0)}, b)
+    MR.new("UIStroke", {Color = MR.accent(), Thickness = 2}, b)
+    b.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then onDown(true) end
+    end)
+    b.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then onDown(false) end
+    end)
+    return b
+end
+
+local function startFreecam(hum)
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    fc = {hum = hum, walk = hum.WalkSpeed, jump = hum.JumpPower, jumpH = hum.JumpHeight, useJP = hum.UseJumpPower, pos = cam.CFrame.Position}
+    local x, y = cam.CFrame:ToEulerAnglesYXZ()
+    pitch, yaw = x, y
+    hum.WalkSpeed = 0
+    if hum.UseJumpPower then hum.JumpPower = 0 else hum.JumpHeight = 0 end
+    cam.CameraType = Enum.CameraType.Scriptable
+    MR.FreecamActive = true
+    fcGui = MR.new("ScreenGui", {Name = "MonkeyFreecamUI", ResetOnSpawn = false, DisplayOrder = 60, IgnoreGuiInset = true}, MR.guiParent())
+    makeButton(fcGui, "▲", UDim2.new(1, -170, 1, -250), function(v) upHeld = v end)
+    makeButton(fcGui, "▼", UDim2.new(1, -170, 1, -170), function(v) downHeld = v end)
+    S.RunService:BindToRenderStep("MonkeyFreecam", Enum.RenderPriority.Camera.Value + 2, function(dt)
+        local c = workspace.CurrentCamera
+        if not c or not fc.hum then return end
+        c.CameraType = Enum.CameraType.Scriptable
+        local rot = CFrame.fromEulerAnglesYXZ(pitch, yaw, 0)
+        local look, right = rot.LookVector, rot.RightVector
+        local md = fc.hum.MoveDirection
+        local flat = Vector3.new(look.X, 0, look.Z)
+        local fwd, rt = 0, 0
+        if flat.Magnitude > 1e-3 then
+            flat = flat.Unit
+            fwd = md:Dot(flat)
+            rt = md:Dot(Vector3.new(right.X, 0, right.Z).Unit)
+        end
+        local ud = 0
+        local UIS = S.UserInputService
+        if upHeld or UIS:IsKeyDown(Enum.KeyCode.E) then ud = ud + 1 end
+        if downHeld or UIS:IsKeyDown(Enum.KeyCode.Q) then ud = ud - 1 end
+        local move = look * fwd + right * rt + Vector3.new(0, ud, 0)
+        local speed = Cfg.Freecam.Speed * (UIS:IsKeyDown(Enum.KeyCode.LeftShift) and 2.5 or 1)
+        fc.pos = fc.pos + move * speed * dt
+        c.CFrame = CFrame.new(fc.pos) * rot
+    end)
+end
+
+MR.bind(S.UserInputService.InputChanged, function(input, gp)
+    if not fc.hum then return end
+    local t = input.UserInputType
+    local dx, dy
+    if t == Enum.UserInputType.Touch and not gp then
+        dx, dy = input.Delta.X, input.Delta.Y
+    elseif t == Enum.UserInputType.MouseMovement and S.UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+        dx, dy = input.Delta.X, input.Delta.Y
+    end
+    if dx then
+        local k = Cfg.Freecam.Sens * 0.008
+        yaw = yaw - dx * k
+        pitch = math.clamp(pitch - dy * k, -1.5, 1.5)
+    end
+end, "freecamlook")
+
+MR.bind(S.RunService.Heartbeat, function()
+    local hum = MR.humanoid()
+    if not Cfg.Freecam.Enabled then
+        if fc.hum then stopFreecam() end
+        return
+    end
+    if hum and fc.hum ~= hum then
+        if fc.hum then stopFreecam() end
+        startFreecam(hum)
+    end
+end, "freecam")
 
 table.insert(MR.Hooks, function()
-    if grade then pcall(function() grade:Destroy() end) end
-    if blur then pcall(function() blur:Destroy() end) end
+    stopFreecam()
     for _, s in ipairs(sparks) do pcall(function() s.part:Destroy() end) end
     sparks = {}
 end)

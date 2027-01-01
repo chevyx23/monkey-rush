@@ -98,17 +98,19 @@ local function paintDome(d, base, grad, level)
     end
 end
 
-local function claim()
-    if saved then return end
-    saved = {
-        ClockTime = L.ClockTime,
-        Ambient = L.Ambient,
-        OutdoorAmbient = L.OutdoorAmbient,
-        ColorShift_Top = L.ColorShift_Top,
-        ColorShift_Bottom = L.ColorShift_Bottom
-    }
+local function claim(full)
+    if not saved then
+        saved = {
+            ClockTime = L.ClockTime,
+            Ambient = L.Ambient,
+            OutdoorAmbient = L.OutdoorAmbient,
+            ColorShift_Top = L.ColorShift_Top,
+            ColorShift_Bottom = L.ColorShift_Bottom
+        }
+        dome = buildDome()
+    end
+    if not full or cc then return end
     cc = MR.new("ColorCorrectionEffect", {Name = "MonkeyTint"}, L)
-    dome = buildDome()
     atm = L:FindFirstChildOfClass("Atmosphere")
     if atm then
         atmCreated = false
@@ -120,17 +122,20 @@ local function claim()
 end
 
 function Sky.set(owner, p)
-    claim()
+    claim(not p.domeOnly)
     Sky.users[owner] = true
-    cc.TintColor = Color3.new(1, 1, 1):Lerp(p.tint, p.amount)
-    atm.Color = p.atm
-    atm.Decay = p.atm
+    if not p.domeOnly then
+        cc.TintColor = Color3.new(1, 1, 1):Lerp(p.tint, p.amount)
+        atm.Color = p.atm
+        atm.Decay = p.atm
+    end
     domeColor = p.atm
     local now = os.clock()
     if now - lastPaint > 0.08 then
         lastPaint = now
         paintDome(dome, p.atm, p.grad or 0, p.level or 0)
     end
+    if p.domeOnly then return end
     L.ColorShift_Top = p.atm:Lerp(Color3.new(0, 0, 0), 0.5)
     L.ColorShift_Bottom = p.atm:Lerp(Color3.new(0, 0, 0), 0.5)
     if p.ambient then
@@ -165,6 +170,7 @@ function Sky.release(owner)
         for k, v in pairs(saved.atm) do atm[k] = v end
     end
     cc, atm, dome, saved = nil, nil, nil, nil
+    atmCreated = false
 end
 
 local SKIES = {
@@ -620,7 +626,7 @@ MR.bind(S.RunService.RenderStepped, function()
         music.clearWorld()
     end
     if mc.Sky then
-        Sky.set("music", {tint = col, amount = 0.3 + 0.4 * music.level, atm = col, grad = mc.Gradient / 100, level = music.level})
+        Sky.set("music", {atm = col, domeOnly = true, grad = mc.Gradient / 100, level = music.level})
         local ok, err = pcall(updateOrb, cam, col, music.level)
         if not ok then MR.log("orb", err) end
         local ok2, err2 = pcall(updateShapes, cam, Color3.fromHSV(hue, 0.55, 1), music.level)
