@@ -146,7 +146,7 @@ end)
 
 local coinMod = Misc:module("Coin Collector", function(on) Cfg.Coins.Enabled = on end)
 coinMod:slider("Range", 20, 400, Cfg.Coins.Range, function(v) Cfg.Coins.Range = v end, 10)
-coinMod:slider("Method", 1, 3, Cfg.Coins.Mode, function(v) Cfg.Coins.Mode = math.floor(v + 0.5) end, 1, function(v) local m = {"Pull to me", "Teleport tap", "Touch"} return m[math.floor(v + 0.5)] end)
+coinMod:slider("Method", 1, 4, Cfg.Coins.Mode, function(v) Cfg.Coins.Mode = math.floor(v + 0.5) end, 1, function(v) local m = {"Pull to me", "Teleport tap", "Touch", "Remote (silent)"} return m[math.floor(v + 0.5)] end)
 coinMod:slider("Tap time", 0.04, 0.3, Cfg.Coins.Tap, function(v) Cfg.Coins.Tap = v end, 0.01, function(v) return string.format("%.2fs", v) end)
 coinMod:button("Scan nearby coins", function() pcall(MR.coinScan) end)
 Misc:module("Anti AFK", function(on) Cfg.AntiAFK.Enabled = on end)

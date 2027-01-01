@@ -2520,6 +2520,100 @@ local function fx()
     return f
 end
 
+local CR = {tpl = nil, n = 0, logged = 0, notified = false, warned = false}
+MR.CoinRemote = CR
+
+local function remotesFolder()
+    return S.ReplicatedStorage:FindFirstChild("Remotes")
+end
+
+local function describe(v, depth)
+    local t = typeof(v)
+    if t == "Instance" then return "Instance(" .. v.ClassName .. " " .. v:GetFullName() .. ")" end
+    if t == "table" then
+        if (depth or 0) > 2 then return "table" end
+        local parts = {}
+        local n = 0
+        for k, x in pairs(v) do
+            n = n + 1
+            if n > 8 then
+                parts[#parts + 1] = "..."
+                break
+            end
+            parts[#parts + 1] = tostring(k) .. "=" .. describe(x, (depth or 0) + 1)
+        end
+        return "{" .. table.concat(parts, ", ") .. "}"
+    end
+    return t .. "(" .. tostring(v) .. ")"
+end
+
+local function dump(tag, ...)
+    if CR.logged >= 14 then return end
+    CR.logged = CR.logged + 1
+    local packed = table.pack(...)
+    local parts = {}
+    for i = 1, packed.n do parts[i] = describe(packed[i]) end
+    local line = tag .. " " .. table.concat(parts, " | ")
+    pcall(function()
+        if writefile then
+            if makefolder and isfolder and not isfolder("MonkeyRush") then makefolder("MonkeyRush") end
+            local old = (isfile and isfile("MonkeyRush/coin-remote.txt")) and readfile("MonkeyRush/coin-remote.txt") or ""
+            writefile("MonkeyRush/coin-remote.txt", old .. line .. "\n")
+        end
+    end)
+end
+
+local hookOld
+local collectRemote
+
+local function hookHandler(self, ...)
+    if collectRemote and self == collectRemote and MR.Alive then
+        local m = getnamecallmethod()
+        if m == "FireServer" and not checkcaller() then
+            CR.tpl = table.pack(...)
+            CR.n = CR.n + 1
+            pcall(dump, "CollectGold", ...)
+            if not CR.notified and MR.Notify then
+                CR.notified = true
+                MR.Notify("Coins", "learned the collect payload", false, 3)
+            end
+            if MR.Caps.setnc then pcall(setnamecallmethod, m) end
+        end
+    end
+    return hookOld(self, ...)
+end
+
+MR.loop(1, function()
+    local rf = remotesFolder()
+    if not rf then return end
+    local cr = rf:FindFirstChild("CollectGold")
+    if cr and cr ~= collectRemote then collectRemote = cr end
+    local gd = rf:FindFirstChild("GoldDropped")
+    if gd and gd:IsA("RemoteEvent") and not CR.dropConn then
+        CR.dropConn = gd.OnClientEvent:Connect(function(...)
+            pcall(dump, "GoldDropped", ...)
+        end)
+        MR.J:add(CR.dropConn)
+    end
+    if not hookOld and MR.Caps.hookmeta then
+        pcall(function()
+            hookOld = hookmetamethod(game, "__namecall", type(newcclosure) == "function" and newcclosure(hookHandler) or hookHandler)
+        end)
+    end
+end, "coinremote")
+
+local function fireCollect(coin)
+    local tpl = CR.tpl
+    if not tpl or not collectRemote then return false end
+    local args = {}
+    for i = 1, tpl.n do
+        local v = tpl[i]
+        if typeof(v) == "Instance" and v:IsA("BasePart") then v = coin end
+        args[i] = v
+    end
+    return pcall(function() collectRemote:FireServer(table.unpack(args, 1, tpl.n)) end)
+end
+
 local pending = {}
 local tried = setmetatable({}, {__mode = "k"})
 
@@ -2593,6 +2687,15 @@ MR.loop(0.2, function()
                 inst.CFrame = CFrame.new(root.Position)
             end)
         end
+    elseif c.Mode == 4 then
+        if not CR.tpl then
+            if not CR.warned and MR.Notify then
+                CR.warned = true
+                MR.Notify("Coins", "pick up one coin normally first so I can learn the payload", "alert")
+            end
+            return
+        end
+        for _, inst in ipairs(list) do fireCollect(inst) end
     elseif c.Mode == 3 then
         for _, inst in ipairs(list) do
             pcall(firetouchinterest, root, inst, 0)
@@ -3693,7 +3796,7 @@ end)
 
 local coinMod = Misc:module("Coin Collector", function(on) Cfg.Coins.Enabled = on end)
 coinMod:slider("Range", 20, 400, Cfg.Coins.Range, function(v) Cfg.Coins.Range = v end, 10)
-coinMod:slider("Method", 1, 3, Cfg.Coins.Mode, function(v) Cfg.Coins.Mode = math.floor(v + 0.5) end, 1, function(v) local m = {"Pull to me", "Teleport tap", "Touch"} return m[math.floor(v + 0.5)] end)
+coinMod:slider("Method", 1, 4, Cfg.Coins.Mode, function(v) Cfg.Coins.Mode = math.floor(v + 0.5) end, 1, function(v) local m = {"Pull to me", "Teleport tap", "Touch", "Remote (silent)"} return m[math.floor(v + 0.5)] end)
 coinMod:slider("Tap time", 0.04, 0.3, Cfg.Coins.Tap, function(v) Cfg.Coins.Tap = v end, 0.01, function(v) return string.format("%.2fs", v) end)
 coinMod:button("Scan nearby coins", function() pcall(MR.coinScan) end)
 Misc:module("Anti AFK", function(on) Cfg.AntiAFK.Enabled = on end)
