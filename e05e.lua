@@ -20,13 +20,13 @@ Cfg.Zoom = {Enabled = false}
 Cfg.FpsUnlock = {Enabled = false}
 Cfg.Glow = {Enabled = false}
 
-local function nearest(root, range, needSight)
+local function nearest(root, range, needSight, bossOnly)
     local best, bd = nil, math.huge
     local sorted = {}
     for _, m in ipairs(MR.Targets.list()) do
         local hum = MR.Targets.humanoid(m)
         local part = MR.Targets.aim(m, true)
-        if hum and part and hum.Health > 0 then
+        if hum and part and hum.Health > 0 and (not bossOnly or MR.Targets.isNamedBoss(m)) then
             local d = (part.Position - root.Position).Magnitude
             if range <= 0 or d <= range then sorted[#sorted + 1] = {part = part, d = d} end
         end
@@ -67,7 +67,7 @@ RS:BindToRenderStep("MonkeyCamLock", Enum.RenderPriority.Camera.Value + 1, funct
     local root = hum and MR.rootOf(char)
     local cam = workspace.CurrentCamera
     if not root or not cam then return end
-    local part = nearest(root, Cfg.CamLock.Range, true)
+    local part = nearest(root, Cfg.CamLock.Range, true, true)
     if not part then return end
     local want = CFrame.lookAt(cam.CFrame.Position, part.Position)
     cam.CFrame = cam.CFrame:Lerp(want, math.clamp(Cfg.CamLock.Smooth / 100, 0.05, 1))
