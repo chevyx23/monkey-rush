@@ -17,16 +17,75 @@ local function fx()
     return f
 end
 
+local dbg = {}
+local dbgDirty = false
+
+local function note(text)
+    if #dbg >= 120 then return end
+    dbg[#dbg + 1] = string.format("%.2f ", os.clock()) .. text
+    dbgDirty = true
+end
+
+local function rootDist(pos)
+    local _, char = MR.humanoid()
+    local r = char and MR.rootOf(char)
+    if not r then return -1 end
+    return math.floor((r.Position - pos).Magnitude * 10) / 10
+end
+
+MR.loop(2, function()
+    if not dbgDirty then return end
+    dbgDirty = false
+    pcall(function()
+        if writefile then
+            if makefolder and isfolder and not isfolder("MonkeyRush") then makefolder("MonkeyRush") end
+            writefile("MonkeyRush/coin-debug.txt", table.concat(dbg, "\n"))
+        end
+    end)
+end, "coindbg")
+
+local hookOld
+
+local function hookHandler(self, ...)
+    if collectRemote and self == collectRemote and MR.Alive then
+        local m = getnamecallmethod()
+        if m == "FireServer" and not checkcaller() then
+            local n = select("#", ...)
+            local id = ...
+            local d = type(id) == "string" and drops[id]
+            if d then
+                note("GAME fire " .. id .. " args=" .. n .. " since drop=" .. string.format("%.2f", os.clock() - d.at) .. " dist=" .. rootDist(d.pos))
+            else
+                note("GAME fire unknown id args=" .. n)
+            end
+            if MR.Caps.setnc then pcall(setnamecallmethod, m) end
+        end
+    end
+    return hookOld(self, ...)
+end
+
 MR.loop(1, function()
     local rf = S.ReplicatedStorage:FindFirstChild("Remotes")
     if not rf then return end
     local cr = rf:FindFirstChild("CollectGold")
     if cr and cr:IsA("RemoteEvent") then collectRemote = cr end
+    if not MR.remoteListed then
+        MR.remoteListed = true
+        local names = {}
+        for _, r in ipairs(rf:GetChildren()) do names[#names + 1] = r.ClassName .. ":" .. r.Name end
+        note("REMOTES " .. table.concat(names, ", "))
+    end
+    if not hookOld and collectRemote and MR.Caps.hookmeta then
+        pcall(function()
+            hookOld = hookmetamethod(game, "__namecall", type(newcclosure) == "function" and newcclosure(hookHandler) or hookHandler)
+        end)
+    end
     local gd = rf:FindFirstChild("GoldDropped")
     if gd and gd:IsA("RemoteEvent") and not dropConn then
         dropConn = gd.OnClientEvent:Connect(function(id, amount, pos)
             if type(id) == "string" and typeof(pos) == "Vector3" then
                 drops[id] = {id = id, amount = amount, pos = pos, at = os.clock(), tries = 0, nextAt = 0}
+                note("DROP " .. id .. " amount=" .. tostring(amount) .. " dist=" .. rootDist(pos))
             end
         end)
         MR.J:add(dropConn)
@@ -36,7 +95,10 @@ end, "coinremote")
 local function collect(d)
     d.tries = d.tries + 1
     d.nextAt = os.clock() + 1.2
-    if collectRemote then pcall(function() collectRemote:FireServer(d.id) end) end
+    if collectRemote then
+        pcall(function() collectRemote:FireServer(d.id) end)
+        note("OURS fire " .. d.id .. " try=" .. d.tries .. " mode=" .. Cfg.Coins.Mode .. " dist=" .. rootDist(d.pos))
+    end
     if d.tries >= 3 then drops[d.id] = nil end
 end
 
