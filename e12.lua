@@ -37,7 +37,7 @@ learn = aura:toggle("Learn payload", false, function(v)
 end)
 
 Combat:module("Auto Equip", function(on) Cfg.AutoEquip.Enabled = on end)
-local camLock = Combat:module("Boss Camera Lock", function(on) Cfg.CamLock.Enabled = on end)
+local camLock = Combat:module("Boss Lock", function(on) Cfg.CamLock.Enabled = on end)
 camLock:slider("Smoothness", 5, 100, Cfg.CamLock.Smooth, function(v) Cfg.CamLock.Smooth = v end, 5, function(v) return v .. "%" end)
 camLock:slider("Range", 0, 500, Cfg.CamLock.Range, function(v) Cfg.CamLock.Range = v end, 10, function(v) return v == 0 and "unlimited" or tostring(v) end)
 Combat:module("Face Target", function(on) Cfg.FaceTarget.Enabled = on end)

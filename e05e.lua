@@ -187,7 +187,7 @@ end, "worldfx")
 
 local statGui = MR.new("ScreenGui", {Name = "MonkeyStats", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 120, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Enabled = false}, MR.guiParent())
 MR.J:add(statGui)
-local statLbl = MR.new("TextLabel", {Size = UDim2.fromOffset(220, 22), Position = UDim2.new(0, 10, 0.3, 0), BackgroundTransparency = 1, Text = "", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left, TextStrokeTransparency = 0.4}, statGui)
+local statLbl = MR.new("TextLabel", {Size = UDim2.fromOffset(360, 44), Position = UDim2.new(0, 10, 0.3, 0), BackgroundTransparency = 1, Text = "", TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left, TextStrokeTransparency = 0.4}, statGui)
 local frames = 0
 
 MR.bind(RS.RenderStepped, function() frames = frames + 1 end, "fps")
@@ -201,7 +201,10 @@ MR.loop(0.5, function()
     local fps = (frames - f0) / math.max(os.clock() - t0, 0.001)
     local ping = 0
     pcall(function() ping = LP:GetNetworkPing() * 1000 end)
-    statLbl.Text = string.format("FPS %d   PING %d ms   ZOMBIES %d", math.floor(fps + 0.5), math.floor(ping + 0.5), #MR.Targets.list())
+    local ks = MR.KillStats
+    local sess = ks and ks.session() or 0
+    local total = ks and ks.total and tostring(ks.total) or "n/a"
+    statLbl.Text = string.format("FPS %d   PING %d ms   ZOMBIES %d\nKilled this session %d   Total destroyed %s", math.floor(fps + 0.5), math.floor(ping + 0.5), #MR.Targets.list(), sess, total)
 end, "stats")
 
 local zoomSaved
