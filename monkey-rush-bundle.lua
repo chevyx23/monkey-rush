@@ -2018,16 +2018,10 @@ MR.bind(RS.RenderStepped, function() frames = frames + 1 end, "fps")
 MR.loop(0.5, function()
     statGui.Enabled = Cfg.Stats.Enabled and MR.GuiReady == true
     if not Cfg.Stats.Enabled then return end
-    local t0 = os.clock()
-    local f0 = frames
-    task.wait(0.5)
-    local fps = (frames - f0) / math.max(os.clock() - t0, 0.001)
-    local ping = 0
-    pcall(function() ping = LP:GetNetworkPing() * 1000 end)
     local ks = MR.KillStats
     local sess = ks and ks.session() or 0
     local total = ks and ks.total and tostring(ks.total) or "n/a"
-    statLbl.Text = string.format("FPS %d   PING %d ms   ZOMBIES %d\nKilled this session %d   Total destroyed %s", math.floor(fps + 0.5), math.floor(ping + 0.5), #MR.Targets.list(), sess, total)
+    statLbl.Text = string.format("Zombies killed this session %d\nTotal zombies killed %s", sess, total)
 end, "stats")
 
 local zoomSaved
@@ -2632,6 +2626,20 @@ local function bossTarget(from)
     return best
 end
 
+local function tracer(a, b)
+    local f = workspace:FindFirstChild("MonkeyFx")
+    if not f then
+        f = MR.new("Folder", {Name = "MonkeyFx"}, workspace)
+        MR.J:add(f)
+    end
+    local d = (b - a).Magnitude
+    if d < 0.5 then return end
+    local p = MR.new("Part", {Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Material = Enum.Material.Neon, Color = MR.accent(), Size = Vector3.new(0.18, 0.18, d), CFrame = CFrame.lookAt((a + b) / 2, b)}, f)
+    local tw = S.TweenService:Create(p, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Transparency = 1, Size = Vector3.new(0.02, 0.02, d)})
+    tw:Play()
+    task.delay(0.3, function() pcall(function() p:Destroy() end) end)
+end
+
 local function redirect(args)
     local a = args[1]
     if type(a) ~= "table" then return end
@@ -2650,6 +2658,8 @@ local function redirect(args)
     lp[5] = t.part.Position
     if typeof(lp[8]) == "Vector3" then lp[8] = -dir end
     ht.THumanoid = t.hum
+    local hitPos = t.part.Position
+    task.defer(function() pcall(tracer, o, hitPos) end)
 end
 
 local hooked = false
