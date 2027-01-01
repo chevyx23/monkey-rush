@@ -2561,7 +2561,19 @@ local function hookHandler(self, ...)
             local id = ...
             local d = type(id) == "string" and drops[id]
             if d then
-                note("GAME fire " .. id .. " args=" .. n .. " since drop=" .. string.format("%.2f", os.clock() - d.at) .. " dist=" .. rootDist(d.pos))
+                local near = -1
+                local _, ch = MR.humanoid()
+                local rt = ch and MR.rootOf(ch)
+                local gf = workspace:FindFirstChild("GoldDrops")
+                if rt and gf then
+                    for _, p in ipairs(gf:GetChildren()) do
+                        if p:IsA("BasePart") then
+                            local m = (p.Position - rt.Position).Magnitude
+                            if near < 0 or m < near then near = m end
+                        end
+                    end
+                end
+                note("GAME fire " .. id .. " args=" .. n .. " since drop=" .. string.format("%.2f", os.clock() - d.at) .. " distDrop=" .. rootDist(d.pos) .. " nearestCoinPart=" .. string.format("%.1f", near) .. " ours=" .. tostring(d.tries > 0) .. " done=" .. tostring(d.done))
             else
                 note("GAME fire unknown id args=" .. n)
             end
@@ -2606,7 +2618,7 @@ local function collect(d)
         pcall(function() collectRemote:FireServer(d.id) end)
         note("OURS fire " .. d.id .. " try=" .. d.tries .. " mode=" .. Cfg.Coins.Mode .. " dist=" .. rootDist(d.pos))
     end
-    if d.tries >= 3 then drops[d.id] = nil end
+    if d.tries >= 3 then d.done = true end
 end
 
 MR.loop(0.15, function()
@@ -2622,9 +2634,9 @@ MR.loop(0.15, function()
     local here = root.Position
     local list = {}
     for id, d in pairs(drops) do
-        if now - d.at > 90 then
+        if now - d.at > 150 then
             drops[id] = nil
-        elseif now - d.at >= c.Delay and now >= d.nextAt and (d.pos - here).Magnitude <= c.Range then
+        elseif not d.done and now - d.at >= c.Delay and now >= d.nextAt and (d.pos - here).Magnitude <= c.Range then
             list[#list + 1] = d
         end
     end
@@ -2672,7 +2684,17 @@ MR.loop(0.15, function()
             root.CFrame = CFrame.new(sp.pos + Vector3.new(0, 2, 0))
             root.AssemblyLinearVelocity = Vector3.zero
         end)
-        task.wait(c.Tap)
+        task.wait(c.Tap * 0.5)
+        local gf = workspace:FindFirstChild("GoldDrops")
+        if gf and firetouchinterest then
+            for _, p in ipairs(gf:GetChildren()) do
+                if p:IsA("BasePart") and (p.Position - sp.pos).Magnitude < 40 then
+                    pcall(firetouchinterest, root, p, 0)
+                    pcall(firetouchinterest, root, p, 1)
+                end
+            end
+        end
+        task.wait(c.Tap * 0.5)
         for _, d in ipairs(sp.ids) do collect(d) end
         task.wait(0.03)
     end
