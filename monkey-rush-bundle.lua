@@ -2509,7 +2509,7 @@ SRC['e05h'] = [=====[local MR = ...
 local S, LP = MR.S, MR.LP
 local Cfg = MR.Cfg
 
-Cfg.Coins = {Enabled = false, Range = 150, Mode = 1, Tap = 0.25, Delay = 0.4}
+Cfg.Coins = {Enabled = false, Range = 150, Mode = 2, Tap = 0.35, Delay = 0.4}
 
 local drops = {}
 local collectRemote
@@ -2748,7 +2748,30 @@ MR.loop(0.15, function()
             end
         end
         task.wait(c.Tap * 0.5)
-        for _, d in ipairs(sp.ids) do collect(d) end
+        local before = goldKind == "attr" and LP:GetAttribute(goldSrc) or nil
+        local credited = false
+        local attempts = 0
+        for _ = 1, 3 do
+            attempts = attempts + 1
+            for _, d in ipairs(sp.ids) do
+                if attempts == 1 then
+                    collect(d)
+                elseif collectRemote then
+                    pcall(function() collectRemote:FireServer(d.id) end)
+                end
+            end
+            task.wait(0.18)
+            if before == nil then break end
+            local nowGold = LP:GetAttribute(goldSrc)
+            if type(nowGold) == "number" and type(before) == "number" and nowGold > before then
+                credited = true
+                break
+            end
+        end
+        note("SPOT ids=" .. #sp.ids .. " attempts=" .. attempts .. " credited=" .. tostring(credited))
+        if credited then
+            for _, d in ipairs(sp.ids) do d.done = true end
+        end
         task.wait(0.03)
     end
     pcall(function()
