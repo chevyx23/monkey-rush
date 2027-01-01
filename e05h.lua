@@ -44,6 +44,59 @@ MR.loop(2, function()
     end)
 end, "coindbg")
 
+local goldSrc, goldKind, goldLast
+
+local function goldMatch(name)
+    local low = string.lower(name)
+    return string.find(low, "gold", 1, true) or string.find(low, "coin", 1, true) or string.find(low, "cash", 1, true) or string.find(low, "money", 1, true)
+end
+
+local function findGold()
+    local ls = LP:FindFirstChild("leaderstats")
+    if ls then
+        for _, v in ipairs(ls:GetChildren()) do
+            if v:IsA("ValueBase") and goldMatch(v.Name) then return v, "value" end
+        end
+    end
+    for k, v in pairs(LP:GetAttributes()) do
+        if type(v) == "number" and goldMatch(k) then return k, "attr" end
+    end
+    local pg = LP:FindFirstChild("PlayerGui")
+    if pg then
+        for _, d in ipairs(pg:GetDescendants()) do
+            if d:IsA("TextLabel") and goldMatch(d.Name) and string.find(d.Text, "%d") then return d, "label" end
+        end
+    end
+    return nil
+end
+
+local function readGold()
+    if goldKind == "value" then return goldSrc.Value end
+    if goldKind == "attr" then return LP:GetAttribute(goldSrc) end
+    if goldKind == "label" then return goldSrc.Text end
+end
+
+MR.loop(0.5, function()
+    if not goldSrc then
+        goldSrc, goldKind = findGold()
+        if goldSrc then
+            note("GOLD source " .. goldKind .. " " .. (typeof(goldSrc) == "Instance" and goldSrc:GetFullName() or tostring(goldSrc)))
+            goldLast = readGold()
+            note("GOLD start " .. tostring(goldLast))
+        end
+        return
+    end
+    if typeof(goldSrc) == "Instance" and not goldSrc.Parent then
+        goldSrc = nil
+        return
+    end
+    local now = readGold()
+    if now ~= goldLast then
+        note("GOLD " .. tostring(goldLast) .. " -> " .. tostring(now))
+        goldLast = now
+    end
+end, "goldprobe")
+
 local hookOld
 
 local function hookHandler(self, ...)
