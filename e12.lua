@@ -60,6 +60,13 @@ spinMod:slider("Speed", 1, 30, Cfg.Spin.Speed, function(v) Cfg.Spin.Speed = v en
 local sfMod = Movement:module("Slow Fall", function(on) Cfg.SlowFall.Enabled = on end)
 sfMod:slider("Fall speed", 5, 60, Cfg.SlowFall.Speed, function(v) Cfg.SlowFall.Speed = v end, 5)
 Movement:module("No Clip", function(on) Cfg.NoClip.Enabled = on end)
+Movement:module("Air Stuck", function(on) Cfg.AirStuck.Enabled = on end)
+local ajMod = Movement:module("Auto Jump", function(on) Cfg.AutoJump.Enabled = on end)
+ajMod:toggle("Always jump", Cfg.AutoJump.Always, function(v) Cfg.AutoJump.Always = v end)
+local spMod = Movement:module("Spider", function(on) Cfg.Spider.Enabled = on end)
+spMod:slider("Climb speed", 10, 60, Cfg.Spider.Speed, function(v) Cfg.Spider.Speed = v end, 5)
+local avMod = Movement:module("Anti Void", function(on) Cfg.AntiVoid.Enabled = on end)
+avMod:slider("Fall depth", 20, 300, Cfg.AntiVoid.Depth, function(v) Cfg.AntiVoid.Depth = v end, 10)
 Movement:module("Infinite Jump", function(on) Cfg.InfJump.Enabled = on end)
 
 World:module("Fullbright", function(on) Cfg.Fullbright.Enabled = on end)

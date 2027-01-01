@@ -2399,6 +2399,111 @@ end)
 
 return "e05f"
 ]=====]
+order[#order + 1] = 'e05g'
+SRC['e05g'] = [=====[local MR = ...
+local S, LP = MR.S, MR.LP
+local Cfg = MR.Cfg
+
+Cfg.AirStuck = {Enabled = false}
+Cfg.AutoJump = {Enabled = false, Always = false}
+Cfg.Spider = {Enabled = false, Speed = 25}
+Cfg.AntiVoid = {Enabled = false, Depth = 60}
+
+local function params(char)
+    local p = RaycastParams.new()
+    p.FilterType = Enum.RaycastFilterType.Exclude
+    local ex = {char}
+    local fx = workspace:FindFirstChild("MonkeyFx")
+    if fx then ex[#ex + 1] = fx end
+    local zs = workspace:FindFirstChild("Zombie Storage")
+    if zs then ex[#ex + 1] = zs end
+    p.FilterDescendantsInstances = ex
+    return p
+end
+
+local stuckRoot, stuckCF
+
+local function releaseStuck()
+    if stuckRoot and stuckRoot.Parent then
+        pcall(function() stuckRoot.Anchored = false end)
+    end
+    stuckRoot, stuckCF = nil, nil
+end
+
+MR.bind(S.RunService.Heartbeat, function()
+    local hum, char = MR.humanoid()
+    local root = char and MR.rootOf(char)
+    if not Cfg.AirStuck.Enabled or not root then
+        if stuckRoot then releaseStuck() end
+        return
+    end
+    if stuckRoot ~= root then
+        releaseStuck()
+        stuckRoot, stuckCF = root, root.CFrame
+        root.Anchored = true
+    end
+    root.AssemblyLinearVelocity = Vector3.zero
+    root.AssemblyAngularVelocity = Vector3.zero
+end, "airstuck")
+
+MR.bind(S.RunService.Heartbeat, function()
+    local hum, char = MR.humanoid()
+    local root = char and MR.rootOf(char)
+    if not hum or not root then return end
+    local c = Cfg.AutoJump
+    if c.Enabled then
+        local grounded = hum.FloorMaterial ~= Enum.Material.Air
+        if grounded and hum.MoveDirection.Magnitude > 0.1 then
+            if c.Always then
+                hum.Jump = true
+            else
+                local dir = hum.MoveDirection.Unit
+                local low = workspace:Raycast(root.Position - Vector3.new(0, 2, 0), dir * 3, params(char))
+                if low then
+                    local high = workspace:Raycast(root.Position + Vector3.new(0, 3.5, 0), dir * 3, params(char))
+                    if not high then hum.Jump = true end
+                end
+            end
+        end
+    end
+    local sp = Cfg.Spider
+    if sp.Enabled and hum.MoveDirection.Magnitude > 0.1 then
+        local dir = hum.MoveDirection.Unit
+        local hit = workspace:Raycast(root.Position, dir * 2.6, params(char))
+        if hit and math.abs(hit.Normal.Y) < 0.5 then
+            local v = root.AssemblyLinearVelocity
+            root.AssemblyLinearVelocity = Vector3.new(v.X * 0.2, sp.Speed, v.Z * 0.2)
+        end
+    end
+end, "autojump")
+
+local safeCF
+local safeAt = 0
+
+MR.bind(S.RunService.Heartbeat, function()
+    local c = Cfg.AntiVoid
+    if not c.Enabled then
+        safeCF = nil
+        return
+    end
+    local hum, char = MR.humanoid()
+    local root = char and MR.rootOf(char)
+    if not hum or not root then return end
+    local now = os.clock()
+    if hum.FloorMaterial ~= Enum.Material.Air and now - safeAt > 0.25 then
+        safeAt = now
+        safeCF = root.CFrame
+    end
+    if safeCF and root.Position.Y < safeCF.Position.Y - c.Depth then
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.CFrame = safeCF + Vector3.new(0, 4, 0)
+    end
+end, "antivoid")
+
+table.insert(MR.Hooks, releaseStuck)
+
+return "e05g"
+]=====]
 order[#order + 1] = 'e06'
 SRC['e06'] = [=====[local MR = ...
 local S, LP = MR.S, MR.LP
@@ -3307,6 +3412,13 @@ spinMod:slider("Speed", 1, 30, Cfg.Spin.Speed, function(v) Cfg.Spin.Speed = v en
 local sfMod = Movement:module("Slow Fall", function(on) Cfg.SlowFall.Enabled = on end)
 sfMod:slider("Fall speed", 5, 60, Cfg.SlowFall.Speed, function(v) Cfg.SlowFall.Speed = v end, 5)
 Movement:module("No Clip", function(on) Cfg.NoClip.Enabled = on end)
+Movement:module("Air Stuck", function(on) Cfg.AirStuck.Enabled = on end)
+local ajMod = Movement:module("Auto Jump", function(on) Cfg.AutoJump.Enabled = on end)
+ajMod:toggle("Always jump", Cfg.AutoJump.Always, function(v) Cfg.AutoJump.Always = v end)
+local spMod = Movement:module("Spider", function(on) Cfg.Spider.Enabled = on end)
+spMod:slider("Climb speed", 10, 60, Cfg.Spider.Speed, function(v) Cfg.Spider.Speed = v end, 5)
+local avMod = Movement:module("Anti Void", function(on) Cfg.AntiVoid.Enabled = on end)
+avMod:slider("Fall depth", 20, 300, Cfg.AntiVoid.Depth, function(v) Cfg.AntiVoid.Depth = v end, 10)
 Movement:module("Infinite Jump", function(on) Cfg.InfJump.Enabled = on end)
 
 World:module("Fullbright", function(on) Cfg.Fullbright.Enabled = on end)
