@@ -2510,7 +2510,7 @@ local S, LP = MR.S, MR.LP
 local Cfg = MR.Cfg
 
 Cfg.Ghost = {Enabled = false, Lift = 14}
-Cfg.Coins = {Enabled = false, Range = 150, Mode = 1, Names = "goldcoin,coin,cash,money,gold,loot,gem,token,reward"}
+Cfg.Coins = {Enabled = false, Range = 150, Mode = 2, Tap = 0.1, Names = "goldcoin,coin,cash,money,gold,loot,gem,token,reward"}
 
 local function fx()
     local f = workspace:FindFirstChild("MonkeyFx")
@@ -2696,28 +2696,81 @@ MR.loop(0.2, function()
             if d:IsA("BasePart") and not pending[d] then pending[d] = now end
         end
     end
+    local list = {}
     for inst, at in pairs(pending) do
         if not inst.Parent or now - at > 60 then
             pending[inst] = nil
         elseif (inst.Position - here).Magnitude <= c.Range then
-            local isCoin = inst:IsDescendantOf(gold or workspace) and gold ~= nil or nameHit(inst) or (inst.Parent and nameHit(inst.Parent))
+            local isCoin = gold ~= nil and inst:IsDescendantOf(gold) or nameHit(inst) or (inst.Parent and nameHit(inst.Parent))
             if isCoin then
                 tried[inst] = (tried[inst] or 0) + 1
-                if c.Mode == 1 then
-                    pcall(function()
-                        inst.CanCollide = false
-                        inst.CFrame = CFrame.new(root.Position)
-                    end)
-                elseif c.Mode == 2 then
-                    local back = root.CFrame
-                    pcall(function() root.CFrame = CFrame.new(inst.Position + Vector3.new(0, 2, 0)) end)
-                    task.wait(0.12)
-                    pcall(function() root.CFrame = Cfg.Ghost.Enabled and g.orig and (g.orig + Vector3.new(0, Cfg.Ghost.Lift, 0)) or back end)
-                else
-                    pcall(firetouchinterest, root, inst, 0)
-                    pcall(firetouchinterest, root, inst, 1)
-                end
                 if tried[inst] >= 6 then pending[inst] = nil end
+                list[#list + 1] = inst
+            end
+        end
+    end
+    if #list == 0 then return end
+    if c.Mode == 1 then
+        for _, inst in ipairs(list) do
+            pcall(function()
+                inst.CanCollide = false
+                inst.CFrame = CFrame.new(root.Position)
+            end)
+        end
+    elseif c.Mode == 3 then
+        for _, inst in ipairs(list) do
+            pcall(firetouchinterest, root, inst, 0)
+            pcall(firetouchinterest, root, inst, 1)
+        end
+    else
+        table.sort(list, function(x, y) return (x.Position - here).Magnitude < (y.Position - here).Magnitude end)
+        local spots = {}
+        for _, inst in ipairs(list) do
+            local placed = false
+            for _, sp in ipairs(spots) do
+                if (sp - inst.Position).Magnitude < 3 then
+                    placed = true
+                    break
+                end
+            end
+            if not placed then spots[#spots + 1] = inst.Position end
+            if #spots >= 4 then break end
+        end
+        local ghost = Cfg.Ghost.Enabled and g.orig
+        local home = ghost and (g.orig + Vector3.new(0, Cfg.Ghost.Lift, 0)) or root.CFrame
+        local cam = workspace.CurrentCamera
+        local pin
+        if not ghost and cam then
+            pin = Instance.new("Part")
+            pin.Anchored = true
+            pin.CanCollide = false
+            pin.CanQuery = false
+            pin.CanTouch = false
+            pin.Transparency = 1
+            pin.Size = Vector3.new(1, 1, 1)
+            pin.CFrame = root.CFrame
+            pin.Parent = fx()
+            cam.CameraSubject = pin
+            for _, d in ipairs(char:GetDescendants()) do
+                if d:IsA("BasePart") then pcall(function() d.LocalTransparencyModifier = 1 end) end
+            end
+        end
+        for _, sp in ipairs(spots) do
+            pcall(function()
+                root.CFrame = CFrame.new(sp + Vector3.new(0, 2, 0))
+                root.AssemblyLinearVelocity = Vector3.zero
+            end)
+            task.wait(c.Tap)
+        end
+        pcall(function()
+            root.CFrame = home
+            root.AssemblyLinearVelocity = Vector3.zero
+        end)
+        if pin then
+            if cam and hum and hum.Parent then cam.CameraSubject = hum end
+            pin:Destroy()
+            for _, d in ipairs(char:GetDescendants()) do
+                if d:IsA("BasePart") then pcall(function() d.LocalTransparencyModifier = 0 end) end
             end
         end
     end
@@ -3752,6 +3805,7 @@ end)
 local coinMod = Misc:module("Coin Collector", function(on) Cfg.Coins.Enabled = on end)
 coinMod:slider("Range", 20, 400, Cfg.Coins.Range, function(v) Cfg.Coins.Range = v end, 10)
 coinMod:slider("Method", 1, 3, Cfg.Coins.Mode, function(v) Cfg.Coins.Mode = math.floor(v + 0.5) end, 1, function(v) local m = {"Pull to me", "Teleport tap", "Touch"} return m[math.floor(v + 0.5)] end)
+coinMod:slider("Tap time", 0.04, 0.3, Cfg.Coins.Tap, function(v) Cfg.Coins.Tap = v end, 0.01, function(v) return string.format("%.2fs", v) end)
 coinMod:button("Scan nearby coins", function() pcall(MR.coinScan) end)
 Misc:module("Anti AFK", function(on) Cfg.AntiAFK.Enabled = on end)
 Misc:module("Stats Display", function(on) Cfg.Stats.Enabled = on end)
