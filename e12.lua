@@ -58,10 +58,13 @@ speed:slider("Speed", 16, 120, Cfg.Speed.Value, function(v) Cfg.Speed.Value = v 
 speed:slider("Contact range", 1, 20, Cfg.Speed.Range, function(v) Cfg.Speed.Range = v end)
 local fly = Movement:module("Fly", function(on) Cfg.Fly.Enabled = on end)
 fly:slider("Speed", 10, 150, Cfg.Fly.Speed, function(v) Cfg.Fly.Speed = v end)
-fly:slider("Lean", 0, 60, Cfg.Fly.Lean, function(v) Cfg.Fly.Lean = v end, 5)
-fly:toggle("Repulsor glow", Cfg.Fly.Glow, function(v) Cfg.Fly.Glow = v end)
-local timerMod = Misc:module("Timer", function(on) Cfg.Timer.Enabled = on end)
-timerMod:slider("Speed", 0.2, 3, Cfg.Timer.Speed, function(v) Cfg.Timer.Speed = v end, 0.1, function(v) return string.format("%.1fx", v) end)
+local ironMod = Movement:module("Ironman Mode", function(on)
+    Cfg.Fly.Enabled = on
+    Cfg.Iron.Enabled = on
+end)
+ironMod:slider("Speed", 10, 150, Cfg.Fly.Speed, function(v) Cfg.Fly.Speed = v end)
+ironMod:slider("Lean", 0, 90, Cfg.Iron.Lean, function(v) Cfg.Iron.Lean = v end, 5)
+ironMod:toggle("Repulsor glow", Cfg.Iron.Glow, function(v) Cfg.Iron.Glow = v end)
 local spinMod = Movement:module("Spin", function(on) Cfg.Spin.Enabled = on end)
 spinMod:slider("Speed", 1, 30, Cfg.Spin.Speed, function(v) Cfg.Spin.Speed = v end)
 local sfMod = Movement:module("Slow Fall", function(on) Cfg.SlowFall.Enabled = on end)

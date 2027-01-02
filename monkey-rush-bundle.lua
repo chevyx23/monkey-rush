@@ -31,7 +31,8 @@ MR.Cfg = {
     Aura = {Enabled = false, Rate = 0.04, MinRate = 0.02, MaxRate = 0.12, AutoRate = true, Headshot = true, Range = 0, WeaponRange = true, LOS = false, Spread = true, UseTemplate = true, Learn = false},
     Visual = {ESP = false, Tracers = false, NameTags = false},
     Speed = {Enabled = false, Value = 50, Range = 3},
-    Fly = {Enabled = false, Speed = 50, Lean = 30, Glow = true},
+    Fly = {Enabled = false, Speed = 50},
+    Iron = {Enabled = false, Lean = 75, Glow = true},
     NoClip = {Enabled = false}
 }
 
@@ -713,7 +714,7 @@ return "e04"
 order[#order + 1] = 'e05'
 SRC['e05'] = [=====[local MR = ...
 local S, LP = MR.S, MR.LP
-local Speed, Fly, NoClip = MR.Cfg.Speed, MR.Cfg.Fly, MR.Cfg.NoClip
+local Speed, Fly, NoClip, Iron = MR.Cfg.Speed, MR.Cfg.Fly, MR.Cfg.NoClip, MR.Cfg.Iron
 
 local baseSpeed, boosted = nil, false
 
@@ -838,10 +839,61 @@ local function buildJets(char, hum)
     end
 end
 
+local JOINTS = {"Neck", "RightShoulder", "LeftShoulder", "RightElbow", "LeftElbow", "RightHip", "LeftHip", "RightKnee", "LeftKnee", "Waist"}
+
+local function joints(char)
+    if fly.jchar ~= char then
+        fly.jchar = char
+        fly.joints = {}
+        for _, d in ipairs(char:GetDescendants()) do
+            if d:IsA("Motor6D") and table.find(JOINTS, d.Name) then fly.joints[d.Name] = d end
+        end
+    end
+    return fly.joints
+end
+
+local function resetJoints()
+    if fly.joints then
+        for _, j in pairs(fly.joints) do
+            if j.Parent then pcall(function() j.Transform = CFrame.new() end) end
+        end
+    end
+    fly.joints = nil
+    fly.jchar = nil
+end
+
+local function stopTracks(hum)
+    local animator = hum:FindFirstChildOfClass("Animator")
+    if not animator then return end
+    for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+        pcall(function() t:Stop(0) end)
+    end
+end
+
+local function ironPose(char, frac, lean)
+    local j = joints(char)
+    local A = CFrame.Angles
+    local function set(name, idle, flight)
+        local m = j[name]
+        if m and m.Parent then m.Transform = idle:Lerp(flight, frac) end
+    end
+    local pitch = math.rad(lean) * 0.7 * frac
+    set("Neck", CFrame.new(), A(pitch, 0, 0))
+    set("RightShoulder", A(-0.25, 0, 0.5), A(0.1, 0, 0.12))
+    set("LeftShoulder", A(-0.25, 0, -0.5), A(0.1, 0, -0.12))
+    set("RightElbow", A(0.3, 0, 0), A(0, 0, 0))
+    set("LeftElbow", A(0.3, 0, 0), A(0, 0, 0))
+    set("RightHip", A(-0.3, 0, -0.06), A(0, 0, -0.04))
+    set("LeftHip", A(-0.3, 0, 0.06), A(0, 0, 0.04))
+    set("RightKnee", A(-0.55, 0, 0), A(0, 0, 0))
+    set("LeftKnee", A(-0.55, 0, 0), A(0, 0, 0))
+end
+
 local function stopFly()
     if fly.bg then fly.bg:Destroy() fly.bg = nil end
     if fly.bv then fly.bv:Destroy() fly.bv = nil end
     clearJets()
+    resetJoints()
     fly.frac = 0
     local hum = MR.humanoid()
     if hum then hum.PlatformStand = false end
@@ -881,9 +933,11 @@ MR.bind(S.RunService.RenderStepped, function(dt)
         fly.bg = MR.new("BodyGyro", {P = 2e4, D = 900, MaxTorque = Vector3.new(9e9, 9e9, 9e9), CFrame = root.CFrame}, root)
         fly.bv = MR.new("BodyVelocity", {MaxForce = Vector3.new(9e9, 9e9, 9e9), Velocity = Vector3.zero}, root)
     end
-    if Fly.Glow and not fly.jets then buildJets(char, hum) end
-    if not Fly.Glow and fly.jets then clearJets() end
+    local iron = Iron.Enabled
+    if iron and Iron.Glow and not fly.jets then buildJets(char, hum) end
+    if (not iron or not Iron.Glow) and fly.jets then clearJets() end
     hum.PlatformStand = true
+    stopTracks(hum)
     local cam = workspace.CurrentCamera.CFrame
     local right, forward = moveVector()
     local vel = cam.RightVector * right + cam.LookVector * forward
@@ -893,17 +947,22 @@ MR.bind(S.RunService.RenderStepped, function(dt)
     vel = vel + Vector3.new(0, up, 0)
     local mag = math.min(vel.Magnitude, 1)
     local t = os.clock()
-    local bob = mag < 0.05 and math.sin(t * 2.2) * 1.2 or 0
+    local bob = (iron and mag < 0.05) and math.sin(t * 2.2) * 1.2 or 0
     fly.bv.Velocity = vel * Fly.Speed + Vector3.new(0, bob, 0)
     fly.frac = fly.frac + (mag - fly.frac) * math.min(1, dt * 6)
+    if not iron then
+        fly.bg.CFrame = cam
+        if fly.joints then resetJoints() end
+        return
+    end
     local look = cam.LookVector
     local flat = Vector3.new(look.X, 0, look.Z)
     if flat.Magnitude < 1e-3 then flat = Vector3.new(0, 0, -1) end
     local yaw = CFrame.lookAt(Vector3.zero, flat.Unit)
-    local lean = math.rad(Fly.Lean) * fly.frac
-    local roll = math.rad(Fly.Lean * 0.4) * -right * fly.frac
-    local target = CFrame.new(root.Position) * yaw * CFrame.Angles(-lean, 0, roll)
-    fly.bg.CFrame = target
+    local lean = math.rad(Iron.Lean) * fly.frac + math.rad(6)
+    local roll = math.rad(Iron.Lean * 0.15) * -right * fly.frac
+    fly.bg.CFrame = CFrame.new(root.Position) * yaw * CFrame.Angles(-lean, 0, roll)
+    if hum.RigType == Enum.HumanoidRigType.R15 then ironPose(char, fly.frac, Iron.Lean) end
     if fly.jets then
         for _, j in ipairs(fly.jets) do
             if j.ball.Parent then
@@ -2752,53 +2811,6 @@ end
 
 return "e05j"
 ]=====]
-order[#order + 1] = 'e05k'
-SRC['e05k'] = [=====[local MR = ...
-local S = MR.S
-local Cfg = MR.Cfg
-
-Cfg.Timer = {Enabled = false, Speed = 1}
-
-local changed = false
-
-local function apply(model, speed)
-    local hum = model:FindFirstChildOfClass("Humanoid")
-    if not hum then return end
-    local animator = hum:FindFirstChildOfClass("Animator")
-    if not animator then return end
-    for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
-        pcall(function() track:AdjustSpeed(speed) end)
-    end
-end
-
-local function sweep(speed)
-    for _, p in ipairs(S.Players:GetPlayers()) do
-        if p.Character then apply(p.Character, speed) end
-    end
-    local zs = workspace:FindFirstChild("Zombie Storage")
-    if zs then
-        for _, z in ipairs(zs:GetChildren()) do
-            if z:IsA("Model") then apply(z, speed) end
-        end
-    end
-end
-
-MR.loop(0.1, function()
-    if Cfg.Timer.Enabled then
-        changed = true
-        sweep(Cfg.Timer.Speed)
-    elseif changed then
-        changed = false
-        sweep(1)
-    end
-end, "timer")
-
-table.insert(MR.Hooks, function()
-    if changed then sweep(1) end
-end)
-
-return "e05k"
-]=====]
 order[#order + 1] = 'e06'
 SRC['e06'] = [=====[local MR = ...
 local S, LP = MR.S, MR.LP
@@ -3705,10 +3717,13 @@ speed:slider("Speed", 16, 120, Cfg.Speed.Value, function(v) Cfg.Speed.Value = v 
 speed:slider("Contact range", 1, 20, Cfg.Speed.Range, function(v) Cfg.Speed.Range = v end)
 local fly = Movement:module("Fly", function(on) Cfg.Fly.Enabled = on end)
 fly:slider("Speed", 10, 150, Cfg.Fly.Speed, function(v) Cfg.Fly.Speed = v end)
-fly:slider("Lean", 0, 60, Cfg.Fly.Lean, function(v) Cfg.Fly.Lean = v end, 5)
-fly:toggle("Repulsor glow", Cfg.Fly.Glow, function(v) Cfg.Fly.Glow = v end)
-local timerMod = Misc:module("Timer", function(on) Cfg.Timer.Enabled = on end)
-timerMod:slider("Speed", 0.2, 3, Cfg.Timer.Speed, function(v) Cfg.Timer.Speed = v end, 0.1, function(v) return string.format("%.1fx", v) end)
+local ironMod = Movement:module("Ironman Mode", function(on)
+    Cfg.Fly.Enabled = on
+    Cfg.Iron.Enabled = on
+end)
+ironMod:slider("Speed", 10, 150, Cfg.Fly.Speed, function(v) Cfg.Fly.Speed = v end)
+ironMod:slider("Lean", 0, 90, Cfg.Iron.Lean, function(v) Cfg.Iron.Lean = v end, 5)
+ironMod:toggle("Repulsor glow", Cfg.Iron.Glow, function(v) Cfg.Iron.Glow = v end)
 local spinMod = Movement:module("Spin", function(on) Cfg.Spin.Enabled = on end)
 spinMod:slider("Speed", 1, 30, Cfg.Spin.Speed, function(v) Cfg.Spin.Speed = v end)
 local sfMod = Movement:module("Slow Fall", function(on) Cfg.SlowFall.Enabled = on end)

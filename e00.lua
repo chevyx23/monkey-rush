@@ -21,7 +21,8 @@ MR.Cfg = {
     Aura = {Enabled = false, Rate = 0.04, MinRate = 0.02, MaxRate = 0.12, AutoRate = true, Headshot = true, Range = 0, WeaponRange = true, LOS = false, Spread = true, UseTemplate = true, Learn = false},
     Visual = {ESP = false, Tracers = false, NameTags = false},
     Speed = {Enabled = false, Value = 50, Range = 3},
-    Fly = {Enabled = false, Speed = 50, Lean = 30, Glow = true},
+    Fly = {Enabled = false, Speed = 50},
+    Iron = {Enabled = false, Lean = 75, Glow = true},
     NoClip = {Enabled = false}
 }
 
